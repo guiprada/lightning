@@ -8,7 +8,7 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit char_table = new TableUnit(null);
+            TableUnit char_table = new TableUnit();
 
             //////////////////////////////////////////////////////
 

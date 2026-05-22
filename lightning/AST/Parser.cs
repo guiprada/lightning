@@ -809,19 +809,8 @@ namespace lightningAST
 		{
 			if (Match(TokenType.COLON))
 			{// Method Call
-				if (Match(TokenType.IDENTIFIER))
+				if (Match(TokenType.IDENTIFIER) || Match(TokenType.STRING))
 				{
-					string this_name = (Previous() as TokenString).value;
-					IndexNode index = new IndexNode(
-						this_name,
-						VarAccessType.COLON,
-						Previous().PositionData
-					);
-					(p_node as VariableNode).Indexes.Add(index);
-				}
-				else if (Match(TokenType.STRING))
-				{
-					// Convert String to identifier
 					string this_name = (Previous() as TokenString).value;
 					IndexNode index = new IndexNode(
 						this_name,
@@ -1150,8 +1139,6 @@ namespace lightningAST
 				return new LiteralNode(false, Previous().PositionData);
 			else if (Match(TokenType.TRUE))
 				return new LiteralNode(true, Previous().PositionData);
-			else if (Match(TokenType.NIL))
-				return new LiteralNode(Previous().PositionData);
 			else if (Match(TokenType.NUMBER))
 			{
 				Type this_type = ((TokenNumber)Previous()).type;

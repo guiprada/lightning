@@ -8,7 +8,7 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit rand = new TableUnit(null);
+            TableUnit rand = new TableUnit();
 
             var rng = new Random();
 

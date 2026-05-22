@@ -6,8 +6,8 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit tuple = new TableUnit(null);
-            TableUnit tupleMethods = new TableUnit(null);
+            TableUnit tuple = new TableUnit();
+            TableUnit tupleMethods = new TableUnit();
 
             Unit TupleNew(VM p_vm)
             {

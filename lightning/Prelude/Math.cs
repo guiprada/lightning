@@ -8,7 +8,7 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit math = new TableUnit(null);
+            TableUnit math = new TableUnit();
 
             math.Set("pi", (Float)Math.PI);
             math.Set("e", (Float)Math.E);

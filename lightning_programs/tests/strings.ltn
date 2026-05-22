@@ -8,6 +8,9 @@ var assert_not = assert_counter.assert_not
 	assert("hello", hello, "Failed string comparisson test 1.")
 	assert_not(hello, "world", "Failed string comparisson test 2.")
 	assert_not(hello, world, "Failed string comparisson test 3.")
+	assert_not(hello, "Hello", "Failed string comparisson test 4.")
+	assert_not(world, "worl", "Failed string comparisson test 5.")
+	assert_not(hello, "ello", "Failed string comparisson test 6.")
 }
 {
 	//String concatenation

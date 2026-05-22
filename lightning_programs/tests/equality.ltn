@@ -1,0 +1,170 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+{
+    // String equality
+    assert(true, ("abc" == "abc"), "Failed string equality 1.")
+    assert(false, ("abc" == "xyz"), "Failed string equality 2.")
+    assert(true, ("abc" != "xyz"), "Failed string equality 3.")
+    assert(false, ("abc" != "abc"), "Failed string equality 4.")
+
+    // Integer equality
+    assert(true, (1 == 1), "Failed integer equality 1.")
+    assert(false, (1 == 2), "Failed integer equality 2.")
+    assert(true, (-1 == -1), "Failed integer equality 3.")
+    assert(false, (-1 == 1), "Failed integer equality 4.")
+
+    // Float equality
+    assert(true, (1.0 == 1.0), "Failed float equality 1.")
+    assert(false, (1.0 == 2.0), "Failed float equality 2.")
+    assert(true, (-1.5 == -1.5), "Failed float equality 3.")
+    assert(false, (-1.5 == 1.5), "Failed float equality 4.")
+
+    // Char equality
+    assert(true, ('a' == 'a'), "Failed char equality 1.")
+    assert(false, ('a' == 'b'), "Failed char equality 2.")
+    assert(true, ('A' == 'A'), "Failed char equality 3.")
+    assert(false, ('A' == 'a'), "Failed char equality 4.")
+
+    // Bool equality
+    assert(true, (true == true), "Failed bool equality 1.")
+    assert(true, (false == false), "Failed bool equality 2.")
+    assert(false, (true == false), "Failed bool equality 3.")
+
+    // Integer comparison
+    assert(true, (1 < 2), "Failed integer comparison 1.")
+    assert(true, (2 > 1), "Failed integer comparison 2.")
+    assert(true, (1 <= 1), "Failed integer comparison 3.")
+    assert(true, (2 >= 2), "Failed integer comparison 4.")
+    assert(false, (2 < 1), "Failed integer comparison 5.")
+    assert(false, (1 > 2), "Failed integer comparison 6.")
+    assert(true, (-5 < -1), "Failed integer comparison 7.")
+    assert(true, (-1 > -5), "Failed integer comparison 8.")
+
+    // Float comparison
+    assert(true, (1.0 < 2.0), "Failed float comparison 1.")
+    assert(true, (2.0 > 1.0), "Failed float comparison 2.")
+    assert(true, (1.0 <= 1.0), "Failed float comparison 3.")
+    assert(true, (2.0 >= 2.0), "Failed float comparison 4.")
+    assert(true, (-2.5 < -1.5), "Failed float comparison 5.")
+    assert(true, (-1.5 > -2.5), "Failed float comparison 6.")
+
+    // Char comparison
+    assert(true, ('a' < 'b'), "Failed char comparison 1.")
+    assert(true, ('b' > 'a'), "Failed char comparison 2.")
+    assert(true, ('a' <= 'a'), "Failed char comparison 3.")
+    assert(true, ('b' >= 'b'), "Failed char comparison 4.")
+    // uppercase < lowercase (ASCII: A=65, a=97)
+    assert(true, ('A' < 'a'), "Failed char comparison 5.")
+    assert(true, ('Z' < 'a'), "Failed char comparison 6.")
+    assert(true, ('A' < 'Z'), "Failed char comparison 7.")
+
+    // String comparison (lexicographic)
+    assert(true, ("abc" < "abd"), "Failed string comparison 1.")
+    assert(true, ("abd" > "abc"), "Failed string comparison 2.")
+    assert(true, ("abc" <= "abc"), "Failed string comparison 3.")
+    assert(true, ("abc" >= "abc"), "Failed string comparison 4.")
+    assert(true, ("ABC" < "abc"), "Failed string comparison 5.")
+
+    // Closure identity
+    var f = \(x) { return x + 1 }
+    assert(true, (f == f), "Failed closure identity 1.")
+    var g = \(x) { return x + 1 }
+    assert(false, (f == g), "Failed closure identity 2.")
+
+    // Table identity
+    var t1 = Table()
+    var t2 = Table()
+    var t3 = t1
+    assert(true, (t1 == t1), "Failed table identity 1.")
+    assert(false, (t1 == t2), "Failed table identity 2.")
+    t3.aVar = 0
+    assert(true, (t1 == t3), "Failed table identity 3.")
+
+    // String equality (heap content-based)
+    var s1 = "hello"
+    var s2 = "hello"
+    assert(true, (s1 == s2), "Failed string heap equality 1.")
+    assert(false, (s1 == "world"), "Failed string heap equality 2.")
+    assert(true, (s1 == "hello"), "Failed string heap equality 3.")
+
+    // Option equality (same type only - no transparent comparison)
+    var opt1 = OptionNew(42)
+    var opt2 = OptionNew(42)
+    var opt3 = OptionNew(99)
+    var opt_empty = OptionEmpty()
+    assert(true, (opt1 == opt2), "Failed option value equality 1.")
+    assert(false, (opt1 == opt3), "Failed option value equality 2.")
+    assert(false, (opt1 == OptionEmpty()), "Failed option filled vs empty 1.")
+    assert(false, (OptionEmpty() == opt1), "Failed option empty vs filled 2.")
+    // empty == empty
+    assert(true, (OptionEmpty() == OptionEmpty()), "Failed option empty==empty.")
+    assert(true, (OptionEmpty() == opt_empty), "Failed option empty==empty(var).")
+    // option vs non-option throws
+    var opt_int_eq = try(\{ var r = (opt1 == 42) }, [])
+    assert(opt_int_eq:is_error(), true, "Failed option==int should throw.")
+    var empty_int_eq = try(\{ var r = (OptionEmpty() == 42) }, [])
+    assert(empty_int_eq:is_error(), true, "Failed empty option==int should throw.")
+
+    // number_equals: coercive numeric equality
+    assert(true, number_equals(1, 1), "Failed number_equals int==int.")
+    assert(false, number_equals(1, 2), "Failed number_equals int!=int.")
+    assert(true, number_equals(1, 1.0), "Failed number_equals int==float.")
+    assert(true, number_equals(1.0, 1), "Failed number_equals float==int.")
+    assert(true, number_equals(1.5, 1.5), "Failed number_equals float==float.")
+    assert(false, number_equals(1.5, 1.6), "Failed number_equals float!=float.")
+
+    // Cross-type equality throws (fail-fast)
+    var int_str_eq = try(\{ var r = (1 == "1") }, [])
+    assert(int_str_eq:is_error(), true, "Failed int==string should throw.")
+    assert(int_str_eq:get_error():contains("Could not compare!"), true, "Failed int==string error message.")
+
+    var char_str_eq = try(\{ var r = ('a' == "a") }, [])
+    assert(char_str_eq:is_error(), true, "Failed char==string should throw.")
+
+    var bool_int_eq = try(\{ var r = (true == 1) }, [])
+    assert(bool_int_eq:is_error(), true, "Failed bool==int should throw.")
+
+    var float_int_eq = try(\{ var r = (1.0 == 1) }, [])
+    assert(float_int_eq:is_error(), true, "Failed float==int should throw.")
+
+    var int_float_eq = try(\{ var r = (1 == 1.0) }, [])
+    assert(int_float_eq:is_error(), true, "Failed int==float should throw.")
+
+    // Cross-type comparison throws
+    var float_int_cmp = try(\{ var r = (1.0 < 1) }, [])
+    assert(float_int_cmp:is_error(), true, "Failed float<int should throw.")
+
+    var int_str_cmp = try(\{ var r = (1 < "1") }, [])
+    assert(int_str_cmp:is_error(), true, "Failed int<string should throw.")
+
+    // number_equals type guard: non-numeric throws
+    var cmp_str = try(\{ number_equals("a", 1) }, [])
+    assert(cmp_str:is_error(), true, "Failed number_equals string arg should throw.")
+    var cmp_bool = try(\{ number_equals(true, 1) }, [])
+    assert(cmp_bool:is_error(), true, "Failed number_equals bool arg should throw.")
+
+    // WrapperUnit conversions (Int128 comes back as WrapperUnit via roslyn)
+    var csharp_int128 = # (System.Int128)42 #
+    var wrapped = roslyn.csharp_eval(csharp_int128):unwrap()
+    assert(wrapped:to_integer(), 42, "Failed WrapperUnit to_integer.")
+    assert(wrapped:to_float(), 42.0, "Failed WrapperUnit to_float.")
+    assert(wrapped:to_string(), "42", "Failed WrapperUnit to_string.")
+    // to_bool: UInt32 is IConvertible and becomes a WrapperUnit (not handled by FromObject)
+    var csharp_uint_one = # (System.UInt32)1 #
+    var wrapped_uint_one = roslyn.csharp_eval(csharp_uint_one):unwrap()
+    assert(wrapped_uint_one:to_bool(), true, "Failed WrapperUnit to_bool true.")
+    var csharp_uint_zero = # (System.UInt32)0 #
+    var wrapped_uint_zero = roslyn.csharp_eval(csharp_uint_zero):unwrap()
+    assert(wrapped_uint_zero:to_bool(), false, "Failed WrapperUnit to_bool false.")
+    // to_char: UInt32 value 65 -> 'A'
+    var csharp_uint_65 = # (System.UInt32)65 #
+    var wrapped_uint_65 = roslyn.csharp_eval(csharp_uint_65):unwrap()
+    assert(wrapped_uint_65:to_char(), 'A', "Failed WrapperUnit to_char.")
+
+    // WrapperUnit identity equality
+    assert(true, (wrapped == wrapped), "Failed WrapperUnit identity 1.")
+    var wrapped2 = roslyn.csharp_eval(csharp_int128):unwrap()
+    assert(false, (wrapped == wrapped2), "Failed WrapperUnit identity 2.")
+}
+return assert_counter.get_error_counter()

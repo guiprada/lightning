@@ -3,10 +3,10 @@ var assert = assert_counter.assert
 var assert_not = assert_counter.assert_not
 {
 	// Testing Anonymous Call to method
-	var teste = ('e' .. 'o'):char_at(0):unwrap() .. "eo":char_at(1):unwrap()
+	var teste = ('e' .. 'o'):char_at(0) .. "eo":char_at(1)
 	assert("eo", teste, "Failed Anonymous Call to Method Test 1.")
 
-	teste = (('e' .. "eo":char_at(1):unwrap()):char_at(0):unwrap() .. ("eo":char_at(1):unwrap())):char_at(0):unwrap()
+	teste = (('e' .. "eo":char_at(1)):char_at(0) .. ("eo":char_at(1))):char_at(0)
 	assert('e', teste, "Failed Anonymous Call to Method Test 2.")
 
 	var counter = 0

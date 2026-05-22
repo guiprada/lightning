@@ -15,7 +15,6 @@ namespace lightningAST
 			{"for", TokenType.FOR},
 			{"function", TokenType.FUN},
 			{"if", TokenType.IF},
-			{"null", TokenType.NIL},
 			{"return", TokenType.RETURN},
 			{"true", TokenType.TRUE},
 			{"var", TokenType.VAR},
@@ -172,6 +171,9 @@ namespace lightningAST
 					break;
 				case '!':
 					tokens.Add(Match('=') ? new Token(TokenType.BANG_EQUAL, line, Column) : new Token(TokenType.BANG, line, Column));
+					break;
+				case '?':
+					tokens.Add(new Token(TokenType.QUESTION, line, Column));
 					break;
 				case '=':
 					tokens.Add(Match('=') ? new Token(TokenType.EQUAL_EQUAL, line, Column) : new Token(TokenType.EQUAL, line, Column));

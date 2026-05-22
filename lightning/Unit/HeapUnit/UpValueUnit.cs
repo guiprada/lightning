@@ -1,4 +1,4 @@
-using System;
+using lightningVM;
 
 namespace lightningUnit
 {
@@ -10,7 +10,7 @@ namespace lightningUnit
         public bool IsCaptured { get { return isCaptured; } }
         private lightningVM.Memory<Unit> variables;
         private Unit value;
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -67,26 +67,7 @@ namespace lightningUnit
             return UpValue.ToBool();
         }
 
-        public override bool Equals(object p_other)
-        {
-            Type other_type = p_other.GetType();
-            if (other_type == typeof(Unit))
-            {
-                if (((Unit)p_other).Type == UnitType.UpValue)
-                {
-                    if (UpValue.Equals(((Unit)p_other).heapUnitValue)) return true;
-                }
-            }
-            if (other_type == typeof(UpValueUnit))
-            {
-                if (UpValue.Equals(p_other)) return true;
-            }
-            return false;
-        }
-
-        public override int GetHashCode()
-        {
-            return UpValue.GetHashCode();
-        }
+        // Identity-based equality: UpValues are VM internals and should not be user-compared.
+        // Inherits HeapUnit.Equals (ReferenceEquals) and HeapUnit.GetHashCode (object identity hash).
     }
 }

@@ -10,15 +10,9 @@ namespace lightningUnit
     {
         public Unit Value { get; private set; }
         public Exception E { get; private set;}
-        public bool IsOK { get; private set; }
-        public bool HasResult {
-            get
-            {
-                return !(Value.Type == UnitType.Void);
-            }
-        }
+        public bool HasValue { get; private set; }
 
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -29,52 +23,71 @@ namespace lightningUnit
         public ResultUnit(Exception p_e)
         {
             E = p_e;
-            IsOK = false;
+            HasValue = false;
             Value = new Unit(UnitType.Void);
         }
         public ResultUnit(string p_error_string)
         {
             E = new Exception(p_error_string);
-            IsOK = false;
+            HasValue = false;
             Value = new Unit(UnitType.Void);
         }
         public ResultUnit(Unit p_value)
         {
-            if(p_value.Type == UnitType.Void)
-            {
-                E = Exceptions.created_void;
-                IsOK = true;
-                Value = new Unit(UnitType.Void);
-            }
-            else
+            if(p_value.UnitType == UnitType.Void)
             {
                 E = null;
-                IsOK = true;
+                HasValue = false;
+                Value = new Unit(UnitType.Void);
+            }
+            else if (p_value.UnitType == UnitType.Option)
+            {
+                OptionUnit this_option = (OptionUnit)p_value.heapUnitValue;
+                if (this_option.HasValue)
+                {
+                    E = null;
+                    HasValue = true;
+                    Value = p_value;
+                }
+                else
+                {
+                    E = null;
+                    HasValue = false;
+                    Value = new Unit(UnitType.Void);
+                }
+            }
+            else
+            {   
+                E = null;
+                HasValue = true;
                 Value = p_value;
             }
         }
         public ResultUnit()
         {
-            E = Exceptions.created_void;
-            IsOK = true;
+            E = null;
+            HasValue = false;
             Value = new Unit(UnitType.Void);
         }
 
         public override String ToString()
         {
-            if (IsOK)
-                if (HasResult)
-                    return "Result OK: " +  Value.ToString();
-                else
-                    return "Result OK: no value";
-            else
+            if (HasValue)
+                return "Result OK: " + Value.ToString();
+            else if (E != null)
                 return "Result Error: " + E.ToString();
+            else
+                return "Result Empty";
         }
 
-        public override bool Equals(object other)
+        protected override bool ContentEquals(HeapUnit p_other)
         {
-            Logger.LogLine("Trying to check equality of ResultUnit!", Defaults.Config.VMLogFile);
-            throw Exceptions.not_supported;
+            ResultUnit other_result = (ResultUnit)p_other;
+            if (!this.HasValue && !other_result.HasValue)
+                return (this.E == other_result.E);
+            if (!this.HasValue || !other_result.HasValue)
+                return false;
+            return this.Value.Equals(other_result.Value);
         }
 
         public override int CompareTo(object p_compareTo)
@@ -85,40 +98,39 @@ namespace lightningUnit
 
         public override int GetHashCode()
         {
-            if (IsOK)
-                return "Result OK".GetHashCode() +  Value.GetHashCode();
+            if (HasValue)
+                return Value.GetHashCode();
             else
-                return "Result Error".GetHashCode() + Value.GetHashCode();
+                return E?.GetHashCode() ?? 0;
         }
 
-        public override Unit Get(Unit p_key)
-        {
-            return methodTable.Get(p_key);
-        }
+        public override Unit Get(Unit p_key) => methodTable.Get(p_key);
+        public override OptionUnit GetOption(Unit p_key) => methodTable.GetOption(p_key);
 
         public Unit UnWrap()
         {
-            if (!IsOK)
+            if (!HasValue)
             {
-                Logger.LogLine("Trying to unwrap result out of failed operation!", Defaults.Config.VMLogFile);
-                throw new AggregateException(
-                    new Exception[]{
-                        Exceptions.not_supported,
-                        E
-                    });
-            }
-            else if (Value.Type == UnitType.Void)
-            {
-                Logger.LogLine("Trying to unwrap void result!", Defaults.Config.VMLogFile);
-                throw Exceptions.not_supported;
+                Logger.LogLine("Trying to unwrap empty Result!", Defaults.Config.VMLogFile);
+                if (E != null)
+                    throw new AggregateException(Exceptions.not_supported, E);
+                else
+                    throw Exceptions.not_supported;
             }
             else
                 return Value;
         }
 
+        public string GetErrorString()
+        {
+            if (E != null)
+                return E.ToString();
+            return "";
+        }
+
         public static Unit UnWrap(Unit p_value)
         {
-            if (p_value.Type == UnitType.Result)
+            if (p_value.UnitType == UnitType.Result)
             {
                 return ((ResultUnit)p_value.heapUnitValue).UnWrap();
             }
@@ -127,7 +139,7 @@ namespace lightningUnit
 
         ////////////////////////////////////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////////////////////////////// Table
-        private static TableUnit methodTable = new TableUnit(null);
+        private static TableUnit methodTable = new TableUnit();
         public static TableUnit ClassMethodTable { get { return methodTable; } }
         static ResultUnit()
         {
@@ -136,31 +148,22 @@ namespace lightningUnit
         private static void initMethodTable()
         {
             {
-                Unit IsOK (VM vm)
+                Unit HasValue (VM vm)
                 {
                     ResultUnit this_result = vm.GetResultUnit(0);
 
-                    return new Unit(this_result.IsOK);
+                    return new Unit(this_result.HasValue);
                 }
-                methodTable.Set("is_ok", new IntrinsicUnit("result_is_ok", IsOK, 1));
+                methodTable.Set("has_value", new IntrinsicUnit("result_has_value", HasValue, 1));
 
                 //////////////////////////////////////////////////////
                 Unit IsError (VM vm)
                 {
                     ResultUnit this_result = vm.GetResultUnit(0);
 
-                    return new Unit(!this_result.IsOK);
+                    return new Unit(this_result.E != null);
                 }
                 methodTable.Set("is_error", new IntrinsicUnit("result_is_error", IsError, 1));
-
-                //////////////////////////////////////////////////////
-                Unit HasResult (VM vm)
-                {
-                    ResultUnit this_result = vm.GetResultUnit(0);
-
-                    return new Unit(this_result.HasResult);
-                }
-                methodTable.Set("has_result", new IntrinsicUnit("result_has_result", HasResult, 1));
 
                 //////////////////////////////////////////////////////
                 Unit Unwrap (VM vm)
@@ -176,7 +179,7 @@ namespace lightningUnit
                 {
                     ResultUnit this_result = vm.GetResultUnit(0);
 
-                    return new Unit(new StringUnit(this_result.E.ToString()));
+                    return new Unit(new StringUnit(this_result.GetErrorString()));
                 }
                 methodTable.Set("get_error", new IntrinsicUnit("result_get_error", GetError, 1));
             }

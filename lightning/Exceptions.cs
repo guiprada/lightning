@@ -18,7 +18,6 @@ namespace lightningExceptions
 		public static Exception can_not_create = new Exception("Could not create!");
 		public static Exception not_found = new Exception("Value not found!");
 		public static Exception not_supported = new Exception("Operation not supported!");
-		public static Exception created_void = new Exception("Void ResultUnit created!");
 		public static Exception out_of_bounds = new Exception("Out of bounds!");
 		public static Exception non_value_assign = new Exception("Trying to assign a non-value!");
 		public static Exception extension_table_has_extension_table = new Exception("Extension Table has an Extention Table!");

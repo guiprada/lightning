@@ -2,11 +2,35 @@ var assert_counter = require("assert_counter.ltn")
 var assert = assert_counter.assert
 var assert_not = assert_counter.assert_not
 {
+    // try() on a void function -> empty Result (no value, no error)
     var void_func = \{}
-    var teste1 = try(void_func, [])
-    assert(teste1:get_error(), "System.Exception: Void ResultUnit created!", "Get error from void result Test 1.")
+    var empty_result = try(void_func, [])
+    assert(empty_result:has_value(), false, "Empty result has_value test 1.")
+    assert(empty_result:is_error(), false,  "Empty result is_error test 1.")
+    assert(empty_result:get_error(), "",    "Empty result get_error test 1.")
 
-    var teste2 = try(teste1.unwrap, [teste1])
-    assert(teste2:get_error():contains("System.Exception: Operation not supported!"), true, "Unwrap void result Test 1.")
+    var empty_assign = try(\{var result = void_func(); return result}, [])
+    assert(empty_assign:has_value(), false, "Empty result assign has_value test 1.")
+    assert(empty_assign:is_error(), true,  "Empty result assign is_error test 1.")
+    assert(empty_assign:get_error():contains("Trying to assign a non-value!"), true,   "Empty result assign get_error test 1.")
+
+    // try() on a function that throws -> error Result
+    var throwing_func = \{ var t = Table(); return t.missing }
+    var error_result = try(throwing_func, [])
+    assert(error_result:has_value(), false, "Error result has_value test 1.")
+    assert(error_result:is_error(), true,   "Error result is_error test 1.")
+    assert(error_result:get_error():contains("Value not found"), true, "Error result get_error test 1.")
+
+    // try() on a function that returns a value -> ok Result
+    var value_func = \{ return 42 }
+    var ok_result = try(value_func, [])
+    assert(ok_result:has_value(), true,  "Ok result has_value test 1.")
+    assert(ok_result:is_error(), false,  "Ok result is_error test 1.")
+    assert(ok_result:unwrap(), 42,       "Ok result unwrap test 1.")
+
+    // unwrap on empty Result throws
+    var unwrap_result = try(empty_result.unwrap, [empty_result])
+    assert(unwrap_result:is_error(), true, "Unwrap empty result is_error test 1.")
+    assert(unwrap_result:get_error():contains("Operation not supported"), true, "Unwrap empty result error message test 1.")
 }
 return assert_counter.get_error_counter()

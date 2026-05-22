@@ -52,7 +52,10 @@ namespace lightningCompiler
 
 		public bool HasChunked { get; private set; }
 		private int instructionCounter;
-		private List<object> dataLiterals;
+		private Dictionary<string, int> dataStringIndex;
+		private Dictionary<char, int> dataCharIndex;
+		private Dictionary<Float, int> dataFloatIndex;
+		private Dictionary<Integer, int> dataIntegerIndex;
 		private List<List<string>> env;
 		private List<string> globals;
 		private Stack<List<Variable>> upvalueStack;
@@ -102,7 +105,10 @@ namespace lightningCompiler
 			HasChunked = false;
 			Errors = new List<string>();
 			globals = new List<string>();
-			dataLiterals = new List<dynamic>();
+			dataStringIndex = new Dictionary<string, int>();
+			dataCharIndex = new Dictionary<char, int>();
+			dataFloatIndex = new Dictionary<Float, int>();
+			dataIntegerIndex = new Dictionary<Integer, int>();
 			upvalueStack = new Stack<List<Variable>>();
 			env = new List<List<string>>();
 			env.Add(globals);// set env[0] to globals
@@ -477,7 +483,7 @@ namespace lightningCompiler
 				LoadVariable(this_var, p_node.PositionData);
 
 				if (p_node.Indexes.Count > 0)
-				{// it is a compoundVar
+				{
 					LoadIndexes(p_node.Indexes);
 					Add(OpCode.GET, (Operand)p_node.Indexes.Count, p_node.PositionData);
 				}
@@ -609,16 +615,17 @@ namespace lightningCompiler
 				LoadVariable(this_called, p_node.PositionData);
 			else
 			{// it is a compoundCall/method/IndexedAccess!
-				if (p_node.Variable.Indexes[p_node.Variable.Indexes.Count - 1].AccessType == VarAccessType.COLON)
-				{// is it a method!
+				VarAccessType lastAccessType = p_node.Variable.Indexes[p_node.Variable.Indexes.Count - 1].AccessType;
+				bool isMethod = lastAccessType == VarAccessType.COLON;
+
+				if (isMethod)
+				{// method call - push receiver as self via stash
 					LoadVariable(this_called, p_node.PositionData);
-					Add(OpCode.DUP, p_node.PositionData);// it is a method so we push the table again, to be used as parameter!
+					Add(OpCode.DUP, p_node.PositionData);
 					Add(OpCode.PUSH_STASH, p_node.PositionData);
 
 					for (int i = 0; i < p_node.Variable.Indexes.Count - 1; i++)
-					{
 						LoadIndex(p_node.Variable.Indexes[i]);
-					}
 
 					Add(OpCode.GET, (Operand)(p_node.Variable.Indexes.Count - 1), p_node.PositionData);
 					Add(OpCode.POP_STASH, p_node.PositionData);
@@ -900,57 +907,53 @@ namespace lightningCompiler
 
 		private int AddData(string p_string)
 		{
-			if (dataLiterals.Contains(p_string))
-				return dataLiterals.IndexOf(p_string);
-			else
-			{
-				dataLiterals.Add(p_string);
-				chunk.AddData(new Unit(p_string));
-				return dataLiterals.Count - 1;
-			}
+			int index;
+			if (dataStringIndex.TryGetValue(p_string, out index))
+				return index;
+			index = chunk.DataCount;
+			dataStringIndex[p_string] = index;
+			chunk.AddData(new Unit(p_string));
+			return index;
 		}
 
 		private int AddData(char p_char)
 		{
-			if (dataLiterals.Contains(p_char))
-				return dataLiterals.IndexOf(p_char);
-			else
-			{
-				dataLiterals.Add(p_char);
-				chunk.AddData(new Unit(p_char));
-				return dataLiterals.Count - 1;
-			}
+			int index;
+			if (dataCharIndex.TryGetValue(p_char, out index))
+				return index;
+			index = chunk.DataCount;
+			dataCharIndex[p_char] = index;
+			chunk.AddData(new Unit(p_char));
+			return index;
 		}
 
 		private int AddData(Float p_number)
 		{
-			if (dataLiterals.Contains(p_number))
-				return dataLiterals.IndexOf(p_number);
-			else
-			{
-				dataLiterals.Add(p_number);
-				chunk.AddData(new Unit(p_number));
-				return dataLiterals.Count - 1;
-			}
+			int index;
+			if (dataFloatIndex.TryGetValue(p_number, out index))
+				return index;
+			index = chunk.DataCount;
+			dataFloatIndex[p_number] = index;
+			chunk.AddData(new Unit(p_number));
+			return index;
 		}
 
 		private int AddData(Integer p_number)
 		{
-			if (dataLiterals.Contains(p_number))
-				return dataLiterals.IndexOf(p_number);
-			else
-			{
-				dataLiterals.Add(p_number);
-				chunk.AddData(new Unit(p_number));
-				return dataLiterals.Count - 1;
-			}
+			int index;
+			if (dataIntegerIndex.TryGetValue(p_number, out index))
+				return index;
+			index = chunk.DataCount;
+			dataIntegerIndex[p_number] = index;
+			chunk.AddData(new Unit(p_number));
+			return index;
 		}
 
 		private int AddData(FunctionUnit p_function)
 		{
-			dataLiterals.Add(p_function);
+			int index = chunk.DataCount;
 			chunk.AddData(new Unit(p_function));
-			return dataLiterals.Count - 1;
+			return index;
 		}
 
 		//////////////////////////////////////////////////////////////////////////////////////////////////////////

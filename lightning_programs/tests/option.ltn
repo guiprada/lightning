@@ -2,11 +2,40 @@ var assert_counter = require("assert_counter.ltn")
 var assert = assert_counter.assert
 var assert_not = assert_counter.assert_not
 {
-    // Option
+    // OptionEmpty / OptionNew construction
     var opt_empty = OptionEmpty()
-    assert(opt_empty:is_ok(), false, "Failed option Test 1.")
+    assert(opt_empty:has_value(), false, "Failed option test 1 - empty option has value.")
+    assert(opt_empty:is_empty(), true, "Failed option test 2 - empty option is not empty.")
 
     var opt_in_opt = OptionNew(opt_empty)
-    assert(opt_in_opt:is_ok(), false, "Failed option Test 2.")
+    assert(opt_in_opt:has_value(), false, "Failed option test 3 - option wrapping empty has value.")
+    assert(opt_in_opt:is_empty(), true, "Failed option test 4 - option wrapping empty is not empty.")
+
+    // :unwrap() on filled OptionUnit
+    var opt = OptionNew('a')
+    assert(opt:has_value(), true, "Failed option test 5 - filled option has no value.")
+    var val = opt:unwrap()
+    assert(val, 'a', "Failed option test 6 - unwrap returns wrong value.")
+
+    var opt2 = OptionNew(5)
+    assert(opt2:has_value(), true, "Failed option test 7 - filled option has no value.")
+    assert(opt2:unwrap(), 5, "Failed option test 8 - unwrap returns wrong value.")
+    var compare_option_integer_result = try(\{return opt2 == 5}, [])
+    assert(compare_option_integer_result:is_error(), true, "Failed option test 9 - Comparing Option to Integer throws.")
+
+
+    // :unwrap() on empty OptionUnit throws
+    var unwrap_result = try(\{ OptionEmpty():unwrap() }, [])
+    assert(unwrap_result:is_error(), true, "Failed option test 9 - unwrap on empty throws.")
+
+    // Missing field throws (caught by try)
+    var t = Table()
+    var missing_result = try(\{ return t.ghost }, [])
+    assert(missing_result:is_error(), true, "Failed option test 10 - missing field throws.")
+
+    // :method() on string - raw GET
+    var str = "hello"
+    assert(str:length(), 5, "Failed option test 11 - string raw get and compare.")
+    assert("world":length(), 5, "Failed option test 12- string literal raw get and compare.")
 }
 return assert_counter.get_error_counter()

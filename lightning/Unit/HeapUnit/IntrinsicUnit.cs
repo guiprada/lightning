@@ -10,7 +10,7 @@ namespace lightningUnit
         public Func<VM, Unit> Function { get; private set; }
         public Operand Arity { get; private set; }
 
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -30,26 +30,12 @@ namespace lightningUnit
             return new string("Intrinsic " + Name + "(" + Arity + ")");
         }
 
-        public override bool Equals(object p_other)
-        {
-            Type other_type = p_other.GetType();
-            if (other_type == typeof(Unit))
-            {
-                if (((Unit)p_other).Type == UnitType.Intrinsic)
-                {
-                    if (Function == (((Unit)p_other).heapUnitValue as IntrinsicUnit).Function) return true;
-                }
-            }
-            if (other_type == typeof(IntrinsicUnit))
-            {
-                if (Function == (p_other as IntrinsicUnit).Function) return true;
-            }
-            return false;
-        }
+        protected override bool ContentEquals(HeapUnit p_other) =>
+            Function == ((IntrinsicUnit)p_other).Function;
 
         public override int GetHashCode()
         {
-            return Name.GetHashCode();
+            return Function.GetHashCode();
         }
     }
 }

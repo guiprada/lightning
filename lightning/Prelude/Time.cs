@@ -7,8 +7,8 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit time = new TableUnit(null);
-            TableUnit timeMethods = new TableUnit(null);
+            TableUnit time = new TableUnit();
+            TableUnit timeMethods = new TableUnit();
 
             Unit TimeNow(VM p_vm)
             {

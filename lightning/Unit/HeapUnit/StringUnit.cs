@@ -9,7 +9,7 @@ namespace lightningUnit
     public class StringUnit : HeapUnit
     {
         public string content;
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -25,28 +25,11 @@ namespace lightningUnit
             return content;
         }
 
-        public override bool Equals(object p_other)
-        {
-            Type other_type = p_other.GetType();
-            if (other_type == typeof(Unit))
-            {
-                if (((Unit)p_other).Type == UnitType.String)
-                    if (content == ((StringUnit)((Unit)(p_other)).heapUnitValue).content)
-                        return true;
-            }
-            if (other_type == typeof(StringUnit))
-            {
-                if (((StringUnit)p_other).content == content)
-                    return true;
-            }
+        protected override bool ContentEquals(HeapUnit p_other) =>
+            content == ((StringUnit)p_other).content;
 
-            return false;
-        }
-
-        public override Unit Get(Unit p_key)
-        {
-            return methodTable.Get(p_key);
-        }
+        public override Unit Get(Unit p_key) => methodTable.Get(p_key);
+        public override OptionUnit GetOption(Unit p_key) => methodTable.GetOption(p_key);
 
         public override int GetHashCode()
         {
@@ -70,7 +53,7 @@ namespace lightningUnit
 
         ////////////////////////////////////////////////////////////////////////////////////////////////////////////
         ///////////////////////////////////////////////////////////////////////////////////////////////////// String
-        private static TableUnit methodTable = new TableUnit(null);
+        private static TableUnit methodTable = new TableUnit();
         public static TableUnit ClassMethodTable { get { return methodTable; } }
         static StringUnit()
         {
@@ -126,7 +109,7 @@ namespace lightningUnit
             Unit StringCopy(VM vm)
             {
                 Unit val_input_string = vm.GetUnit(0);
-                if (val_input_string.Type == UnitType.String)
+                if (val_input_string.UnitType == UnitType.String)
                     return new Unit(val_input_string.ToString());
                 else
                 {
@@ -140,12 +123,10 @@ namespace lightningUnit
             Unit ToList(VM vm)
             {
                 string val_input_string = vm.GetString(0);
-                List<Unit> string_list = new List<Unit>();
+                TableUnit string_table = new TableUnit();
                 foreach (char c in val_input_string.ToCharArray())
-                {
-                    string_list.Add(new Unit(c));
-                }
-                return new Unit(new ListUnit(string_list));
+                    string_table.Push(new Unit(c));
+                return new Unit(string_table);
             }
             methodTable.Set("to_list", new IntrinsicUnit("string_to_list", ToList, 1));
 
@@ -154,15 +135,7 @@ namespace lightningUnit
             {
                 string input_string = vm.GetString(0);
                 Integer index = vm.GetInteger(1);
-                try
-                {
-                    char result = input_string[(int)index];
-                    return new Unit(new ResultUnit(new Unit(result)));
-                }
-                catch(Exception e)
-                {
-                    return new Unit(new ResultUnit(e));
-                }
+                return new Unit(input_string[(int)index]);
             }
             methodTable.Set("char_at", new IntrinsicUnit("string_char_at", CharAt, 2));
 

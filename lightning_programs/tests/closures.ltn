@@ -67,6 +67,7 @@ var assert_not = assert_counter.assert_not
 	assert(p1:move(1,1).x, 1, "Failed hidden properties test 1.")
 	assert(p1:move(0,2).y, 3, "Failed hidden properties test 2.")
 	assert(p2:move(0,2).y, 2, "Failed hidden properties test 3.")
+	//var a = try(function(){ return p1.x }, [])
 	var a = try(\{p1.x}, [])
 	assert(a:is_error(), true, "Failed hidden properties test 4.")
 }
@@ -93,6 +94,7 @@ var assert_not = assert_counter.assert_not
 	assert(p1.move(1,1).x, 1, "Failed hidden properties test 5.")
 	assert(p1.move(0,2).y, 3, "Failed hidden properties test 6.")
 	assert(p2.move(0,2).y, 2, "Failed hidden properties test 7.")
+	//var b = try(function(){ return p1.x }, [])
 	var b = try(\{p1.x}, [])
 	assert(b:is_error(), true, "Failed hidden properties test 8.")
 }

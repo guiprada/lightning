@@ -53,7 +53,7 @@ var assert_not = assert_counter.assert_not
 
 	///////////////////////////////
 	counter = 0
-	for (var it = list1:index_iterator(); it.next())
+	for (var it = list1:iterator_elements(); it.next())
 	{
 		assert(it.key, counter, "Failed iterator key Test 5, iteration: " .. counter)
 		assert(it.value, list1[counter], "Failed iterator value Test 5, iteration: " .. counter)
@@ -62,7 +62,7 @@ var assert_not = assert_counter.assert_not
 
 	var sparse_array = [5:5, 10:10, 15:15]
 	counter = 0
-	for(var it=sparse_array:numeric_iterator(); it.next()){
+	for(var it=sparse_array:iterator_elements(); it.next()){
 		assert(sparse_array[it.key], it.value, "Failed iterator value Test 6, iteration: " .. counter)
 		counter++
 	}

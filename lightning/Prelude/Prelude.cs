@@ -33,7 +33,6 @@ namespace lightningPrelude
         {
             Dictionary<string, TableUnit> tables = new Dictionary<string, TableUnit>();
             tables.Add("string", StringUnit.ClassMethodTable);
-            tables.Add("list", ListUnit.ClassMethodTable);
             tables.Add("table", TableUnit.ClassMethodTable);
 
             ////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -108,9 +107,9 @@ namespace lightningPrelude
                 {
                     VM imported_vm = new VM(chunk);
                     ResultUnit result = imported_vm.ProtectedRun();
-                    if (result.IsOK)
+                    if (result.HasValue)
                     {
-                        if (result.Value.Type == UnitType.Table || result.Value.Type == UnitType.Function)
+                        if (result.Value.UnitType == UnitType.Table || result.Value.UnitType == UnitType.Function)
                             MakeModule(result.Value, eval_name, p_vm, imported_vm);
                         return result.Value;
                     }
@@ -168,7 +167,7 @@ namespace lightningPrelude
                     {
                         VM imported_vm = new VM(chunk);
                         ResultUnit result = imported_vm.ProtectedRun();
-                        if (result.IsOK){
+                        if (result.HasValue){
                             MakeModule(result.Value, name, p_vm, imported_vm);
                             return result.Value;
                         }
@@ -185,14 +184,16 @@ namespace lightningPrelude
             Unit Try(VM p_vm)
             {
                 Unit this_callable = p_vm.GetUnit(0);
-                Unit this_unit = p_vm.GetUnit(1);
+                Unit this_arguments_unit = p_vm.GetUnit(1);
 
                 if (Unit.IsCallable(this_callable))
                 {
                     List<Unit> this_arguments = null;
-                    if(this_unit.Type == UnitType.List)
-                        this_arguments = ((ListUnit)this_unit.heapUnitValue).Elements;
-
+                    // NOTE: a single non-Table argument is not supported here - there is no way to
+                    // distinguish "one argument that is a Table" from "a Table of arguments".
+                    if (this_arguments_unit.UnitType == UnitType.Table)
+                        this_arguments = ((TableUnit)this_arguments_unit.heapUnitValue).Elements;
+                    
                     VM try_vm = p_vm.GetVM();
                     try
                     {
@@ -209,20 +210,9 @@ namespace lightningPrelude
                     }
                 }
 
-                return new Unit(new ResultUnit("Trying to call a: " + this_callable.Type));
+                return new Unit(new ResultUnit("Trying to call a: " + this_callable.UnitType));
             }
             functions.Add(new IntrinsicUnit("try", Try, 2));
-
-            //////////////////////////////////////////////////////
-            Unit ElemCount(VM p_vm)
-            {
-                Unit this_unit = p_vm.GetUnit(0);
-                if (this_unit.Type == UnitType.List)
-                    return new Unit(((ListUnit)this_unit.heapUnitValue).Count);
-                Logger.LogLine("ElemCount: expected a List.", Defaults.Config.VMLogFile);
-                throw Exceptions.wrong_type;
-            }
-            functions.Add(new IntrinsicUnit("ElemCount", ElemCount, 1));
 
             //////////////////////////////////////////////////////
             Unit WriteLine(VM p_vm)
@@ -278,7 +268,7 @@ namespace lightningPrelude
                 if (Float.TryParse(read, out Float n))
                     return new Unit(new OptionUnit(new Unit(n)));
                 else
-                    return new Unit(new OptionUnit());
+                    return new Unit(OptionUnit.Empty);
             }
             functions.Add(new IntrinsicUnit("read_number", readNumber, 0));
 
@@ -292,14 +282,14 @@ namespace lightningPrelude
                     return new Unit(new OptionUnit(new Unit(Char.ToString(next))));
                 }
                 else
-                    return new Unit(new OptionUnit());
+                    return new Unit(OptionUnit.Empty);
             }
             functions.Add(new IntrinsicUnit("read", Read, 0));
 
             //////////////////////////////////////////////////////
             Unit Type(VM p_vm)
             {
-                UnitType this_type = p_vm.GetUnit(0).Type;
+                UnitType this_type = p_vm.GetUnit(0).UnitType;
                 return new Unit(this_type.ToString());
             }
             functions.Add(new IntrinsicUnit("type", Type, 1));
@@ -337,9 +327,32 @@ namespace lightningPrelude
             functions.Add(new IntrinsicUnit("is_number", IsNumber, 1));
 
             //////////////////////////////////////////////////////
+            // Coercive numeric comparison: Integer vs Integer is exact;
+            // Integer vs Float or Float vs Float compares as Double.
+            // Use wrapper:to_integer() or wrapper:to_float() before calling this for wrapped types.
+            Unit NumberEquals(VM p_vm)
+            {
+                Unit lhs = p_vm.GetUnit(0);
+                Unit rhs = p_vm.GetUnit(1);
+                UnitType lhs_type = lhs.UnitType;
+                UnitType rhs_type = rhs.UnitType;
+                if (!Unit.IsNumeric(lhs) || !Unit.IsNumeric(rhs))
+                {
+                    Logger.LogLine("number_equals: both arguments must be Integer or Float.", Defaults.Config.VMLogFile);
+                    throw Exceptions.can_not_compare;
+                }
+                if (lhs_type == UnitType.Integer && rhs_type == UnitType.Integer)
+                    return new Unit(lhs.integerValue == rhs.integerValue);
+                double lhs_double = (lhs_type == UnitType.Float) ? (double)lhs.floatValue : (double)lhs.integerValue;
+                double rhs_double = (rhs_type == UnitType.Float) ? (double)rhs.floatValue : (double)rhs.integerValue;
+                return new Unit(lhs_double == rhs_double);
+            }
+            functions.Add(new IntrinsicUnit("number_equals", NumberEquals, 2));
+
+            //////////////////////////////////////////////////////
             Unit TableNew(VM p_vm)
             {
-                TableUnit new_table = new TableUnit(null);
+                TableUnit new_table = new TableUnit();
 
                 return new Unit(new_table);
             }
@@ -348,23 +361,19 @@ namespace lightningPrelude
             //////////////////////////////////////////////////////
             Unit ListNew(VM p_vm)
             {
-                Integer size = p_vm.GetInteger(0);
-                ListUnit new_list = new ListUnit(null);
-                for(int i=0; i<size; i++)
-                    new_list.Elements.Add(new Unit(new OptionUnit()));
-
-                return new Unit(new_list);
+                // size parameter ignored - lazy model allocates Elements on first Set()
+                return new Unit(new TableUnit());
             }
-            functions.Add(new IntrinsicUnit("List", ListNew, 1));
+            functions.Add(new IntrinsicUnit("List", ListNew, 0));
 
             //////////////////////////////////////////////////////
             Unit ListInitNew(VM p_vm)
             {
                 Integer size = p_vm.GetInteger(0);
                 Unit default_value = p_vm.GetUnit(1);
-                ListUnit new_list = new ListUnit(null);
-                for(int i=0; i<size; i++)
-                    new_list.Elements.Add(default_value);
+                TableUnit new_list = new TableUnit();
+                for(int i = 0; i < size; i++)
+                    new_list.Set(new Unit((Integer)i), default_value);
 
                 return new Unit(new_list);
             }
@@ -424,7 +433,7 @@ namespace lightningPrelude
             //////////////////////////////////////////////////////
             Unit NewEmptyOption (VM vm)
             {
-                return new Unit(new OptionUnit());
+                return new Unit(OptionUnit.Empty);
             }
             functions.Add(new IntrinsicUnit("OptionEmpty", NewEmptyOption, 0));
 
@@ -531,11 +540,11 @@ namespace lightningPrelude
                 module,
                 (Operand)module_index);
 
-            if (this_value.Type == UnitType.Function)
+            if (this_value.UnitType == UnitType.Function)
                 RelocateFunction((FunctionUnit)this_value.heapUnitValue, relocationInfo);
-            else if (this_value.Type == UnitType.Closure)
+            else if (this_value.UnitType == UnitType.Closure)
                 RelocateClosure((ClosureUnit)this_value.heapUnitValue, relocationInfo);
-            else if (this_value.Type == UnitType.Table)
+            else if (this_value.UnitType == UnitType.Table)
                 FindFunction((TableUnit)this_value.heapUnitValue, relocationInfo);
 
             return module;
@@ -546,13 +555,13 @@ namespace lightningPrelude
             if (!relocationInfo.relocatedTables.Contains(table.GetHashCode()))
             {
                 relocationInfo.relocatedTables.Add(table.GetHashCode());
-                foreach (KeyValuePair<Unit, Unit> entry in table.Map)
+                foreach (KeyValuePair<Unit, Unit> entry in table.GetEnumerableMap())
                 {
-                    if (entry.Value.Type == UnitType.Function)
+                    if (entry.Value.UnitType == UnitType.Function)
                         RelocateFunction((FunctionUnit)entry.Value.heapUnitValue, relocationInfo);
-                    else if (entry.Value.Type == UnitType.Closure)
+                    else if (entry.Value.UnitType == UnitType.Closure)
                         RelocateClosure((ClosureUnit)entry.Value.heapUnitValue, relocationInfo);
-                    else if (entry.Value.Type == UnitType.Table)
+                    else if (entry.Value.UnitType == UnitType.Table)
                         FindFunction((TableUnit)entry.Value.heapUnitValue, relocationInfo);
 
                     relocationInfo.module.Set(entry.Key, entry.Value);
@@ -564,11 +573,11 @@ namespace lightningPrelude
         {
             foreach (UpValueUnit v in closure.UpValues)
             {
-                if (v.UpValue.Type == UnitType.Closure)
+                if (v.UpValue.UnitType == UnitType.Closure)
                 {
                     RelocateClosure((ClosureUnit)v.UpValue.heapUnitValue, relocationInfo);
                 }
-                else if (v.UpValue.Type == UnitType.Function)
+                else if (v.UpValue.UnitType == UnitType.Function)
                 {
                     RelocateFunction((FunctionUnit)v.UpValue.heapUnitValue, relocationInfo);
                 }
@@ -591,7 +600,7 @@ namespace lightningPrelude
                     relocationInfo.toBeRelocatedGlobals[i],
                     (Operand)(relocationInfo.module.Globals.Count - 1));
 
-                if (new_value.Type == UnitType.Table)
+                if (new_value.UnitType == UnitType.Table)
                     relocation_stack.Add((TableUnit)new_value.heapUnitValue);
             }
             relocationInfo.toBeRelocatedGlobals.Clear();
@@ -606,7 +615,7 @@ namespace lightningPrelude
                     relocationInfo.toBeRelocatedData[i],
                     (Operand)(relocationInfo.module.Data.Count - 1));
 
-                if (new_value.Type == UnitType.Table)
+                if (new_value.UnitType == UnitType.Table)
                     relocation_stack.Add((TableUnit)new_value.heapUnitValue);
             }
             relocationInfo.toBeRelocatedData.Clear();
@@ -714,15 +723,16 @@ namespace lightningPrelude
                 else if (next.opCode == OpCode.DECLARE_FUNCTION)
                 {
                     Unit this_value = relocationInfo.importedVM.Data[next.opC];
-                    if (relocationInfo.importingVM.Data.Contains(this_value))
+                    int data_idx = relocationInfo.importingVM.Data.FindIndex(
+                        u => u.UnitType == this_value.UnitType && u.Equals(this_value));
+                    if (data_idx >= 0)
                     {
-                        next.opC =
-                            (Operand)relocationInfo.importingVM.Data.IndexOf(this_value);
+                        next.opC = (Operand)data_idx;
                     }
                     else
                     {
+                        next.opC = (Operand)relocationInfo.importingVM.Data.Count;
                         relocationInfo.importingVM.Data.Add(this_value);
-                        next.opC = (Operand)(relocationInfo.importingVM.Data.Count - 1);
                         RelocateChunk(((ClosureUnit)this_value.heapUnitValue).Function, relocationInfo);
                     }
                 }
@@ -800,7 +810,7 @@ namespace lightningPrelude
         {
             foreach (KeyValuePair<Unit, Unit> entry in module.Table)
             {
-                if (entry.Value.Type == UnitType.Function)
+                if (entry.Value.UnitType == UnitType.Function)
                 {
                     FunctionUnit function = (FunctionUnit)entry.Value.heapUnitValue;
                     for (Operand i = 0; i < function.Body.Count; i++)

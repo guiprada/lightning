@@ -65,9 +65,9 @@ addition        <- multiplication ( ( "-" | "+" | "..") multiplication )*;
 multiplication  <- unary ( ( "/" | "*" ) unary )*;
 unary           <- ( "!" | "-" ) unary | prefixExpr;
 
-(* PREFIX EXPR — primary with optional call/index/method suffixes *)
+(* PREFIX EXPR - primary with optional call/index/method suffixes *)
 (* Unlike Lua, bare identifiers and parenthesized expressions are valid  *)
-(* statements — the result is simply popped. Not easy to be this simple! *)
+(* statements - the result is simply popped. Not easy to be this simple! *)
 (* callTail loops: f(a)(b)(c) is a valid chained/compound call.          *)
 (* Newlines between calls are insignificant: f(a)\n(b) parses as f(a)(b) *)
 (* Use ";" to force a statement boundary when that is not the intent.     *)
@@ -87,8 +87,8 @@ methodAccess    <-  ( ":" IDENTIFIER )?;
 (* Mode is disambiguated by Peek2: if second token is ":" → table mode  *)
 (* [:]                 empty table                                       *)
 (* []                  empty list                                        *)
-(* [key: val, ...]     table mode — keys: IDENTIFIER, NUMBER, or STRING  *)
-(* [val, val, ...]     list mode  — values: any expression               *)
+(* [key: val, ...]     table mode - keys: IDENTIFIER, NUMBER, or STRING  *)
+(* [val, val, ...]     list mode  - values: any expression               *)
 table      <- "[" ( ":" "]"                                    (* empty table *)
                   | "]"                                        (* empty list  *)
                   | newLines tableEntry ("," newLines tableEntry)* newLines "]"

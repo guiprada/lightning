@@ -1,4 +1,3 @@
-using System;
 using lightningExceptions;
 using lightningTools;
 
@@ -10,7 +9,7 @@ namespace lightningUnit
         public System.Reflection.MethodInfo Function { get; private set; }
         public Operand Arity { get; private set; }
 
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -38,26 +37,12 @@ namespace lightningUnit
             return new string("ExternalFunctionUnit " + Name + "(" + Arity + ")");
         }
 
-        public override bool Equals(object p_other)
-        {
-            Type other_type = p_other.GetType();
-            if (other_type == typeof(Unit))
-            {
-                if (((Unit)p_other).Type == UnitType.ExternalFunction)
-                {
-                    if (Function == (((Unit)p_other).heapUnitValue as ExternalFunctionUnit).Function) return true;
-                }
-            }
-            if (other_type == typeof(ExternalFunctionUnit))
-            {
-                if (Function == (p_other as ExternalFunctionUnit).Function) return true;
-            }
-            return false;
-        }
+        protected override bool ContentEquals(HeapUnit p_other) =>
+            Function == ((ExternalFunctionUnit)p_other).Function;
 
         public override int GetHashCode()
         {
-            return Name.GetHashCode();
+            return Function.GetHashCode();
         }
     }
 }

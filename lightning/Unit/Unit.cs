@@ -15,7 +15,6 @@ namespace lightningUnit
         , Char
         , UpValue
         , Table
-        , List
         , Function
         , Intrinsic
         , ExternalFunction
@@ -38,8 +37,6 @@ namespace lightningUnit
         public char charValue;
         [FieldOffset(0)]
         public bool boolValue;
-        [FieldOffset(0)]
-        public bool isHeapUnit;
 
 #if DOUBLE
         [FieldOffset(8)]
@@ -48,17 +45,16 @@ namespace lightningUnit
 #endif
         public HeapUnit heapUnitValue;
 
-        public UnitType Type
+        public UnitType UnitType
         {
             get
             {
-                return heapUnitValue.Type;
+                return heapUnitValue.UnitType;
             }
         }
 
         public Unit(HeapUnit p_value) : this()
         {
-            isHeapUnit = true;
             heapUnitValue = p_value;
         }
         public Unit(Float p_number) : this()
@@ -81,7 +77,6 @@ namespace lightningUnit
 
         public Unit(String p_string) : this()
         {
-            isHeapUnit = true;
             heapUnitValue = new StringUnit(p_string);
         }
 
@@ -119,7 +114,7 @@ namespace lightningUnit
         public static Unit FromObject(object p_obj)
         {
             if (p_obj == null)
-                return new Unit(new OptionUnit());
+                return new Unit(OptionUnit.Empty);
 
             Type this_type = p_obj.GetType();
 
@@ -151,7 +146,7 @@ namespace lightningUnit
 
         public static object ToObject(Unit p_value)
         {
-            UnitType this_type = p_value.Type;
+            UnitType this_type = p_value.UnitType;
 
             if (this_type == UnitType.Float)
                 return p_value.floatValue;
@@ -170,16 +165,25 @@ namespace lightningUnit
 
             if (this_type == UnitType.Wrapper)
             {
-                return ((WrapperUnit<object>)p_value.heapUnitValue).UnWrap();
+                return ((WrapperUnit<object>)p_value.heapUnitValue).Unwrap();
             }
 
             if (this_type == UnitType.Option)
             {
                 OptionUnit opt_value = (OptionUnit)p_value.heapUnitValue;
-                if (opt_value.IsOK)
+                if (opt_value.HasValue)
                     return ToObject(opt_value.Value);
                 else
-                    return null;
+                    throw Exceptions.can_not_convert;
+            }
+
+            if (this_type == UnitType.Result)
+            {
+                ResultUnit result_value = (ResultUnit)p_value.heapUnitValue;
+                if (result_value.HasValue)
+                    return ToObject(result_value.Value);
+                else
+                    throw Exceptions.can_not_convert;
             }
 
             Logger.LogLine("Unit.ToObject - Could not convert to object!", Defaults.Config.VMLogFile);
@@ -188,7 +192,7 @@ namespace lightningUnit
 
         public override string ToString()
         {
-            UnitType this_type = this.Type;
+            UnitType this_type = this.UnitType;
             switch (this_type)
             {
                 case UnitType.Float:
@@ -200,7 +204,7 @@ namespace lightningUnit
                 case UnitType.Boolean:
                     return boolValue.ToString();
                 case UnitType.Void:
-                    return "VOID";
+                    return "__VOID__";
                 default:
                     return heapUnitValue.ToString();
             }
@@ -208,7 +212,7 @@ namespace lightningUnit
 
         public bool ToBool()
         {
-            UnitType this_type = Type;
+            UnitType this_type = UnitType;
             switch (this_type)
             {
                 case UnitType.Boolean:
@@ -221,65 +225,71 @@ namespace lightningUnit
 
         public override bool Equals(object p_other)
         {
+            UnitType this_UnitType = UnitType;
+
+            // Dispatch heap types to their own Equals — type is determined via heapUnitValue.Type.
+            switch (this_UnitType)
+            {
+                case UnitType.Float:
+                case UnitType.Integer:
+                case UnitType.Char:
+                case UnitType.Boolean:
+                case UnitType.Void:
+                    break; // value types - fall through to value comparison below
+                default:
+                    // All heap types: Option, Result, Wrapper, String, Table, etc.
+                    return (this.heapUnitValue).Equals(p_other);
+            }
+
+            if (p_other == null)
+            {
+                Logger.LogLine("Trying to compare Unit to null.", Defaults.Config.VMLogFile);
+                throw Exceptions.can_not_compare;
+            }
+
             if (p_other.GetType() != typeof(Unit))
             {
                 Logger.LogLine("Trying to compare Unit to non Unit type.", Defaults.Config.VMLogFile);
                 throw Exceptions.can_not_compare;
             }
 
-            UnitType this_type = Type;
-            UnitType other_type = ((Unit)p_other).Type;
-            if (this_type == UnitType.Void || other_type == UnitType.Void)
+            UnitType other_UnitType = ((Unit)p_other).UnitType;
+
+            if (this_UnitType == UnitType.Void || other_UnitType == UnitType.Void)
             {
                 Logger.LogLine("Trying to compare VOID Values", Defaults.Config.VMLogFile);
                 throw Exceptions.can_not_compare;
             }
 
-            switch (this_type)
+            switch (this_UnitType)
             {
                 case UnitType.Float:
-                    if (other_type == UnitType.Float)
-                    {
+                    if (other_UnitType == UnitType.Float)
                         return ((Unit)p_other).floatValue == floatValue;
-                    }
-                    else if (other_type == UnitType.Integer)
-                    {
-                        Logger.LogLine("Trying to compare Float to Integer!", Defaults.Config.VMLogFile);
-                        throw Exceptions.not_supported;
-                    }
-                    return false;
+                    break;
                 case UnitType.Integer:
-                    if (other_type == UnitType.Integer)
-                    {
+                    if (other_UnitType == UnitType.Integer)
                         return ((Unit)p_other).integerValue == integerValue;
-                    }
-                    else
-                    if (other_type == UnitType.Float)
-                    {
-                        Logger.LogLine("Trying to compare Integer to Float!", Defaults.Config.VMLogFile);
-                        throw Exceptions.not_supported;
-                    }
-                    return false;
+                    break;
                 case UnitType.Char:
-                    if (other_type == UnitType.Char)
-                    {
+                    if (other_UnitType == UnitType.Char)
                         return charValue == ((Unit)p_other).charValue;
-                    }
-                    return false;
+                    break;
                 case UnitType.Boolean:
-                    if (other_type == UnitType.Boolean)
-                    {
+                    if (other_UnitType == UnitType.Boolean)
                         return boolValue == ((Unit)p_other).boolValue;
-                    }
-                    return false;
+                    break;
                 default:
                     return heapUnitValue.Equals(p_other);
             }
+            // Type mismatch: throw for all value types (fail-fast)
+            Logger.LogLine("Trying to compare " + this_UnitType + " to " + other_UnitType + "!", Defaults.Config.VMLogFile);
+            throw Exceptions.can_not_compare;
         }
 
         public override int GetHashCode()
         {
-            UnitType this_type = Type;
+            UnitType this_type = UnitType;
             switch (this_type)
             {
                 case UnitType.Float:
@@ -299,7 +309,7 @@ namespace lightningUnit
 
         public static Unit operator -(Unit p_op)
         {
-            UnitType op_type = p_op.Type;
+            UnitType op_type = p_op.UnitType;
             if (op_type == UnitType.Float)
             {
                 return new Unit(-p_op.floatValue);
@@ -315,8 +325,8 @@ namespace lightningUnit
 
         public static Unit operator +(Unit p_opA, Unit p_opB)
         {
-            UnitType opA_type = p_opA.Type;
-            UnitType opB_type = p_opB.Type;
+            UnitType opA_type = p_opA.UnitType;
+            UnitType opB_type = p_opB.UnitType;
 
             if (opA_type == UnitType.Float)
             {
@@ -335,8 +345,8 @@ namespace lightningUnit
 
         public static Unit operator -(Unit p_opA, Unit p_opB)
         {
-            UnitType opA_type = p_opA.Type;
-            UnitType opB_type = p_opB.Type;
+            UnitType opA_type = p_opA.UnitType;
+            UnitType opB_type = p_opB.UnitType;
 
             if (opA_type == UnitType.Float)
             {
@@ -355,8 +365,8 @@ namespace lightningUnit
 
         public static Unit operator *(Unit p_opA, Unit p_opB)
         {
-            UnitType opA_type = p_opA.Type;
-            UnitType opB_type = p_opB.Type;
+            UnitType opA_type = p_opA.UnitType;
+            UnitType opB_type = p_opB.UnitType;
 
             if (opA_type == UnitType.Float)
             {
@@ -375,8 +385,8 @@ namespace lightningUnit
 
         public static Unit operator /(Unit p_opA, Unit p_opB)
         {
-            UnitType opA_type = p_opA.Type;
-            UnitType opB_type = p_opB.Type;
+            UnitType opA_type = p_opA.UnitType;
+            UnitType opB_type = p_opB.UnitType;
 
             if (opA_type == UnitType.Float)
             {
@@ -395,7 +405,7 @@ namespace lightningUnit
 
         public static Unit increment (Unit p_opA)
         {
-            UnitType opA_type = p_opA.Type;
+            UnitType opA_type = p_opA.UnitType;
 
             if (opA_type == UnitType.Float)
             {
@@ -411,7 +421,7 @@ namespace lightningUnit
         }
         public static Unit decrement(Unit p_opA)
         {
-            UnitType opA_type = p_opA.Type;
+            UnitType opA_type = p_opA.UnitType;
 
             if (opA_type == UnitType.Float)
             {
@@ -432,20 +442,20 @@ namespace lightningUnit
                 throw Exceptions.can_not_compare;
 
             Unit lhs = this;
-            UnitType lhs_type = lhs.Type;
+            UnitType lhs_type = lhs.UnitType;
             Unit rhs = (Unit)p_compareTo;
-            UnitType rhs_type = rhs.Type;
+            UnitType rhs_type = rhs.UnitType;
 
             // Resolve UpValue
             if (lhs_type == UnitType.UpValue)
             {
                 lhs = ((UpValueUnit)lhs.heapUnitValue).UpValue;
-                lhs_type = lhs.Type;
+                lhs_type = lhs.UnitType;
             }
             if (rhs_type == UnitType.UpValue)
             {
                 rhs = ((UpValueUnit)rhs.heapUnitValue).UpValue;
-                rhs_type = rhs.Type;
+                rhs_type = rhs.UnitType;
             }
 
             switch (lhs_type)
@@ -476,7 +486,7 @@ namespace lightningUnit
                     }
                 case UnitType.String:
                     if (rhs_type == UnitType.String)
-                        return ((StringUnit)lhs.heapUnitValue).content.CompareTo(((StringUnit)rhs.heapUnitValue).content);
+                        return string.CompareOrdinal(((StringUnit)lhs.heapUnitValue).content, ((StringUnit)rhs.heapUnitValue).content);
                     else
                     {
                         Logger.LogLine("Trying to compare a: " + lhs_type + " to UnitType: " + rhs_type, Defaults.Config.VMLogFile);
@@ -489,13 +499,13 @@ namespace lightningUnit
         }
         public static bool IsNumeric(Unit p_value)
         {
-            UnitType type = p_value.Type;
+            UnitType type = p_value.UnitType;
             return type == UnitType.Float || type == UnitType.Integer;
         }
 
         public static bool IsCallable(Unit p_value)
         {
-            UnitType this_callable_type = p_value.Type;
+            UnitType this_callable_type = p_value.UnitType;
             return  this_callable_type == UnitType.Function
                 ||  this_callable_type == UnitType.Intrinsic
                 ||  this_callable_type == UnitType.ExternalFunction
@@ -504,7 +514,7 @@ namespace lightningUnit
 
         public static bool IsEmpty(Unit p_value)
         {
-            UnitType this_callable_type = p_value.Type;
+            UnitType this_callable_type = p_value.UnitType;
             return this_callable_type == UnitType.Void;
         }
     }

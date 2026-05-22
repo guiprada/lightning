@@ -74,7 +74,7 @@ namespace lightningTools
 
 	public class Defaults
 	{
-		private const string configPath = "Defaults.json";
+		private const string configPath = "VM_defaults.json";
 		public static Config Config { get; private set;}
 
 		static Defaults()

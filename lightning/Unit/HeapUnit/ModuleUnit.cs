@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 
 using lightningExceptions;
@@ -7,7 +6,7 @@ using lightningVM;
 
 namespace lightningUnit
 {
-	public class ModuleUnit : HeapUnit
+	public class ModuleUnit : HeapUnit, System.IEquatable<ModuleUnit>
     {
         public string Name { get; private set; }
         public Dictionary<Unit, Unit> Table { get; private set; }
@@ -15,7 +14,7 @@ namespace lightningUnit
         public List<Unit> Globals { get { return globals; } private set { globals = value; } }
         public List<Unit> Data { get; private set; }
         public Operand ImportIndex { get; set; }
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -80,20 +79,10 @@ namespace lightningUnit
             return Data[p_index];
         }
 
-        public override bool Equals(object p_other)
-        {
-            Type other_type = p_other.GetType();
-            if (other_type == typeof(Unit))
-            {
-                if (this.Name == (((Unit)p_other).heapUnitValue as ModuleUnit).Name) return true;
-            }
-            if (other_type == typeof(ModuleUnit))
-            {
-                if ((p_other as ModuleUnit).Name == this.Name) return true;
-            }
+        protected override bool ContentEquals(HeapUnit p_other) =>
+            this.Name == ((ModuleUnit)p_other).Name;
 
-            return false;
-        }
+        public bool Equals(ModuleUnit other) => other != null && this.Name == other.Name;
         public override string ToString()
         {
             return "module" + Name;
@@ -114,11 +103,17 @@ namespace lightningUnit
             Unit this_unit;
             if (Table.TryGetValue(p_key, out this_unit))
                 return this_unit;
-            else
-            {
-                Logger.LogLine("Module Table does not contain index: " + p_key.ToString(), Defaults.Config.VMLogFile);
-                throw Exceptions.not_found;
-            }
+            Logger.LogLine("Module Table does not contain index: " + p_key.ToString(), Defaults.Config.VMLogFile);
+            throw Exceptions.not_found;
+        }
+
+        public override OptionUnit GetOption(Unit p_key)
+        {
+            Unit this_unit;
+            if (Table.TryGetValue(p_key, out this_unit))
+                return new OptionUnit(this_unit);
+
+            return OptionUnit.Empty;
         }
     }
 }

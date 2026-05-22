@@ -5,37 +5,47 @@ var assert_not = assert_counter.assert_not
 	// Testing try
 	var array1 = []
 	var a = 1
-	var success = try(\(str1, str2){
-		write_line(array1[2])
-		a = 2
-	}, ["oi", "mundo"])
+	// Test if try stops executing on throw
+	var success = try(\{
+		write_line(array1[2])// throws ;)
+		a = 2// never gets executed
+	}, [])
 	assert(a, 1, "Failed try() Test 1.")
 
+	// Test if try continue execution and changes an outside scope var
 	success = try(\{
-		write_line(array1[0])
+		write_line(array1:size())// get executed
 		a = 2
 	}, [])
-	assert(a, 1, "Failed try() Test 2.")
+	assert(a, 2, "Failed try() Test 2.")
 
+	a = 1
+	// Test if try changes an outside scope var
 	try(\{
 		a = 2
 	}, [])
 	assert(a, 2, "Failed try() Test 3.")
 
 	var t = Table()
-	a = try(\{t.x}, [])
-	assert(a:is_error(), true, "Failed try() Test 4.")
+	// Test if try sets an error result!
+	a = try(\{
+		t.x // throws
+	}, [])
+	assert(a:is_error(), true, "Failed try() is_error Test 4.")
+	assert(a:get_error():contains("Value not found!"), true, "Failed try() get_error Test 4.")
 
 	var broken_func1 = \{eval ("var code =")}
 	var broken_result1 = try(broken_func1, [])
-	assert(broken_result1:is_error(), true, "Failed try() Test 5.")
+	assert(broken_result1:is_error(), true, "Failed try() is_error Test 5.")
+	assert(broken_result1:get_error():contains("Parsing Error!"), true, "Failed try() get_error Test 5.")
 
 
 	var broken_func2 = \{eval (#
 	write_line(a)
 	#)}
 	var broken_result2 = try(broken_func2, [])
-	assert(broken_result2:is_error(), true, "Failed try() Test 6.")
+	assert(broken_result2:is_error(), true, "Failed try() is_error Test 6.")
+	assert(broken_result2:get_error():contains("Compilation Error!"), true, "Failed try() get_error Test 6.")
 
 	var broken_func3 = \{eval (#
 	var a
@@ -43,7 +53,9 @@ var assert_not = assert_counter.assert_not
 	(a)
 	#)}
 	var broken_result3 = try(broken_func3, [])
-	assert(broken_result3:is_error(), true, "Failed try() Test 7.")
-	assert(broken_result3:has_result(), false, "Failed try() Test 8.")
+	assert(broken_result3:is_error(), true, "Failed try() is_error Test 7.")
+	assert(broken_result3:has_value(), false, "Failed try() has_value Test 7.")
+	assert(broken_result3:get_error():contains("Parsing Error!"), true, "Failed try() get_error Test 7.")
+	
 }
 return assert_counter.get_error_counter()

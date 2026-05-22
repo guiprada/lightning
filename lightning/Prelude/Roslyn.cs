@@ -19,9 +19,9 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit roslyn = new TableUnit(null);
-#if ROSLYN
-            roslyn.Set("enabled", true);
+            TableUnit roslyn = new TableUnit();
+#if ROSLYN  
+            roslyn.Set("enabled", true);// Used to enable celeste side detection of Roslyn support
 
             Unit CSharpScriptCompile(VM p_vm)
             {
@@ -53,27 +53,20 @@ namespace lightningPrelude
 
             Unit GetAllDotNetAssemblies(VM p_vm)
             {
-                List<Unit> assemblies_list = new List<Unit>();
+                TableUnit assemblies_list = new TableUnit();
                 foreach (string dll in Directory.GetFiles(Defaults.Config.AssembliesPath, "*.dll"))
-                {
-                    assemblies_list.Add(new Unit(dll.ToString()));
-                }
-
-                return new Unit(new ListUnit(assemblies_list));
+                    assemblies_list.Push(new Unit(dll.ToString()));
+                return new Unit(assemblies_list);
             }
             roslyn.Set("get_available_assemblies", new IntrinsicUnit("get_available_assemblies", GetAllDotNetAssemblies, 0));
 
             Unit GetReferencesFromList(VM p_vm)
             {
-                List<Unit> assemblies_list = (p_vm.GetList(0)).Elements;
-
-                List<Unit> references_list = new List<Unit>();
-                foreach (Unit assembly_name in assemblies_list )
-                {
-                    references_list.Add(new Unit(new WrapperUnit<PortableExecutableReference>(MetadataReference.CreateFromFile(assembly_name.ToString()))));
-                }
-
-                return new Unit(new ListUnit(references_list));
+                TableUnit assemblies_list = p_vm.GetTable(0);
+                TableUnit references_list = new TableUnit();
+                foreach (var assembly_name in assemblies_list.GetEnumerableElements())
+                    references_list.Push(new Unit(new WrapperUnit<PortableExecutableReference>(MetadataReference.CreateFromFile(assembly_name.Value.ToString()))));
+                return new Unit(references_list);
             }
             roslyn.Set("get_references_from_assemblies_list", new IntrinsicUnit("get_references_from_assemblies_list", GetReferencesFromList, 1));
 
@@ -142,8 +135,6 @@ namespace lightningPrelude
                 // return new Unit(new IntrinsicUnit(name, new_func, (Operand)arity));
             }
             roslyn.Set("compile", new IntrinsicUnit("compile", CSharpCompile, 3));
-#else
-            roslyn.Set("enabled", false);
 #endif
             return roslyn;
         }

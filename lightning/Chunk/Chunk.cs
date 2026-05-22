@@ -261,7 +261,7 @@ namespace lightningChunk
             Console.WriteLine("------------------- DATA LITERALS:");
             foreach (Unit v in data)
             {
-                if (v.Type == UnitType.String)
+                if (v.UnitType == UnitType.String)
                     Console.WriteLine("Data: " + data_literal_count.ToString() + " \"" + v.ToString() + "\"");
                 else
                     Console.WriteLine("Data: " + data_literal_count.ToString() + " " + v.ToString());
@@ -334,7 +334,7 @@ namespace lightningChunk
         {
             foreach (Unit v in data)
             {
-                if (v.Type == UnitType.Function)
+                if (v.UnitType == UnitType.Function)
                     if (((FunctionUnit)(v.heapUnitValue)).Name == p_name)
                     {
                         return new Unit(v.heapUnitValue);

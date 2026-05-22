@@ -69,10 +69,12 @@ namespace interpreter
             {
                 VM vm = new VM(chunk);
                 ResultUnit result = vm.ProtectedRun();
-                if (result.IsOK)
+                if (result.HasValue)
                     Console.WriteLine("Program returned: " + result.Value);
+                else if (result.E != null)
+                    Console.WriteLine("Program returned ERROR: " + result.E.Message);
                 else
-                    Console.WriteLine("Program returned ERROR!");
+                    Console.WriteLine("Program returned: (void)");
 
                 // Print modules
                 Unit machine_modules = chunk.GetUnitFromTable("machine", "modules");

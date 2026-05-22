@@ -144,8 +144,6 @@ namespace lightningAST
             Console.Write("[UNARY ");
             if (p_node.Op == OperatorType.SUBTRACTION) Console.Write(" - ");
             else if (p_node.Op == OperatorType.NOT) Console.Write(" ! ");
-            else if (p_node.Op == OperatorType.INCREMENT) Console.Write(" ++ ");
-            else if (p_node.Op == OperatorType.DECREMENT) Console.Write(" -- ");
             else
                 Error("Invalid unary operator.", p_node.PositionData);
             Print(p_node.Right);

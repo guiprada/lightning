@@ -20,7 +20,7 @@
 if (roslyn.enabled)
     write_line("Roslyn support! :)")
 else
-    write_line("No roslyn support!")
+    write_line("No Roslyn support!")
 
 write_line("-- Starting tests --")
 var start_time = time.now()
@@ -56,6 +56,9 @@ errors += require("tests/closures.ltn")
 
 write_line("Compound Call tests ...")
 errors += require("tests/compound_calls.ltn")
+
+write_line("Equality tests ...")
+errors += require("tests/equality.ltn")
 
 write_line("Eval tests ...")
 errors += require("tests/eval.ltn")
@@ -151,3 +154,4 @@ write_line("Error count: " .. errors)
 
 }
 //////////////////////////////// end scratch
+return errors

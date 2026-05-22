@@ -9,7 +9,7 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit file = new TableUnit(null);
+            TableUnit file = new TableUnit();
             Unit LoadFile(VM p_vm)
             {
                 string path = p_vm.GetString(0);

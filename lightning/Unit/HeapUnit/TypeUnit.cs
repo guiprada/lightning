@@ -10,7 +10,7 @@ namespace lightningUnit
 
         UnitType type;
 
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -41,12 +41,6 @@ namespace lightningUnit
                 return "Unknown UnitType";
         }
 
-        public override bool Equals(object p_other)
-        {
-            if (p_other.GetType() == typeof(TypeUnit))
-                return this.type == ((TypeUnit)p_other).type;
-            return false;
-        }
         public override int GetHashCode()
         {
             return this.type.GetHashCode();

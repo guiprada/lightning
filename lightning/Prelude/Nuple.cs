@@ -6,15 +6,15 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit nuple = new TableUnit(null);
-            TableUnit nupleMethods = new TableUnit(null);
+            TableUnit nuple = new TableUnit();
+            TableUnit nupleMethods = new TableUnit();
 
             Unit NupleNewInit(VM p_vm)
             {
                 Integer size = p_vm.GetInteger(0);
                 Unit[] new_nuple = new Unit[size];
                 for(int i = 0; i < size; i++)
-                    new_nuple[i] = new Unit(new OptionUnit());
+                    new_nuple[i] = new Unit(OptionUnit.Empty);
                 WrapperUnit<Unit[]> new_nuple_object = new WrapperUnit<Unit[]>(new_nuple, nupleMethods);
 
                 return new Unit(new_nuple_object);
@@ -24,11 +24,16 @@ namespace lightningPrelude
             //////////////////////////////////////////////////////
             Unit NupleFromList(VM p_vm)
             {
-                ListUnit this_list = p_vm.GetList(0);
-                int size = this_list.Count;
-                Unit[] new_nuple = new Unit[size];
-                for(int i = 0; i < size; i++)
-                    new_nuple[i] = this_list.Elements[i];
+                TableUnit this_table = p_vm.GetTable(0);
+                var this_table_indexes = this_table.GetIndexesElements();
+                Unit[] new_nuple = new Unit[this_table_indexes.Count];
+                
+                int index = 0;
+                foreach (Unit table_index in this_table_indexes) {
+                    //new_nuple[index] = this_table.Get(table_index);
+                    new_nuple[index] = this_table.Elements[(int)table_index.integerValue];
+                    index++;
+                }
                 WrapperUnit<Unit[]> new_nuple_object = new WrapperUnit<Unit[]>(new_nuple, nupleMethods);
 
                 return new Unit(new_nuple_object);

@@ -9,10 +9,10 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit machine = new TableUnit(null);
+            TableUnit machine = new TableUnit();
 
             Unit MemoryUse(VM p_vm){
-                TableUnit mem_use = new TableUnit(null);
+                TableUnit mem_use = new TableUnit();
                 mem_use.Set("stack_count", p_vm.StackCount());
                 mem_use.Set("globals_count", p_vm.GlobalsCount());
                 mem_use.Set("variables_count", p_vm.VariablesCount());

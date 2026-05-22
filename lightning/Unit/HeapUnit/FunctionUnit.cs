@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 
 using lightningChunk;
@@ -14,7 +13,7 @@ namespace lightningUnit
         public string Module { get; private set; }
         public Operand OriginalPosition { get; private set; }
 
-        public override UnitType Type
+        public override UnitType UnitType
         {
             get
             {
@@ -45,23 +44,10 @@ namespace lightningUnit
             return str;
         }
 
-        public override bool Equals(object p_other)
+        protected override bool ContentEquals(HeapUnit p_other)
         {
-            Type other_type = p_other.GetType();
-            if (other_type == typeof(Unit))
-            {
-                if (((Unit)p_other).Type == UnitType.Function)
-                {
-                    FunctionUnit other_val_func = (FunctionUnit)((Unit)(p_other)).heapUnitValue;
-                    if (other_val_func.Name == this.Name && other_val_func.Module == this.Module) return true;
-                }
-            }
-            if (other_type == typeof(FunctionUnit))
-            {
-                FunctionUnit other_val_func = p_other as FunctionUnit;
-                if (other_val_func.Name == this.Name && other_val_func.Module == this.Module) return true;
-            }
-            return false;
+            FunctionUnit other_func = (FunctionUnit)p_other;
+            return other_func.Name == this.Name && other_func.Module == this.Module;
         }
 
         public override int GetHashCode()
