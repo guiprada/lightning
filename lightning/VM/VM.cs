@@ -610,8 +610,21 @@ namespace lightningVM
                                 List<UpValueUnit> new_upValues = new List<UpValueUnit>();
                                 foreach (UpValueUnit u in this_closure.UpValues)
                                 {
-                                    // here we convert env from shift based to absolute based
-                                    UpValueUnit new_upvalue = registeredUpValues.Get(u.Address, CalculateEnvShiftUpVal(u.Env));
+                                    UpValueUnit new_upvalue;
+                                    if (u.IsChained)
+                                        // Chained: reuse the upvalue from the immediately enclosing closure.
+                                        new_upvalue = upValues.GetAt(u.ChainedIndex);
+                                    else
+                                    {
+                                        // Direct: u.Env is relativeDepth (computed at compile time).
+                                        // runtimeEnv = registeredUpValues.Top - 1 - relativeDepth
+                                        // This is correct even when outer functions have returned and
+                                        // their registeredUpValues slots were recycled, because we
+                                        // measure depth from the current top rather than using an
+                                        // absolute slot index.
+                                        Operand runtimeEnv = (Operand)(registeredUpValues.Top - 1 - u.Env);
+                                        new_upvalue = registeredUpValues.Get(u.Address, runtimeEnv);
+                                    }
                                     new_upValues.Add(new_upvalue);
                                 }
                                 ClosureUnit new_closure = new ClosureUnit(this_closure.Function, new_upValues);
