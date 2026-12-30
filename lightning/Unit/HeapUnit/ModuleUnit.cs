@@ -24,7 +24,7 @@ namespace lightningUnit
         public ModuleUnit(string p_Name, Dictionary<Unit, Unit> p_Table, List<Unit> p_Globals, List<Unit> p_Data)
         {
             Name = p_Name;
-            Table = p_Table ?? new Dictionary<Unit, Unit>();
+            Table = p_Table ?? new Dictionary<Unit, Unit>(UnitKeyComparer.Instance);
             Globals = p_Globals ??= new List<Unit>();
             Data = p_Data ??= new List<Unit>();
             ImportIndex = 0;

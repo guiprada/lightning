@@ -162,7 +162,7 @@ namespace lightningUnit
                     return;
                 }
             }
-            if (Map == null) Map = new Dictionary<Unit, Unit>();
+            if (Map == null) Map = new Dictionary<Unit, Unit>(UnitKeyComparer.Instance);
             Map[p_key] = p_value;
         }
 
@@ -339,7 +339,7 @@ namespace lightningUnit
                     Dictionary<Unit, Unit> table_copy = null;
                     if (this_table.Map != null)
                     {
-                        table_copy = new Dictionary<Unit, Unit>();
+                        table_copy = new Dictionary<Unit, Unit>(UnitKeyComparer.Instance);
                         foreach (KeyValuePair<Unit, Unit> entry in this_table.Map)
                             table_copy.Add(entry.Key, entry.Value);
                     }
@@ -581,7 +581,7 @@ namespace lightningUnit
                     }
                     if (b.Map != null)
                     {
-                        if (a.Map == null) a.Map = new Dictionary<Unit, Unit>();
+                        if (a.Map == null) a.Map = new Dictionary<Unit, Unit>(UnitKeyComparer.Instance);
                         foreach (KeyValuePair<Unit, Unit> u in b.Map)
                             if (!a.Map.ContainsKey(u.Key)) a.Map.Add(u.Key, u.Value);
                     }
@@ -616,7 +616,7 @@ namespace lightningUnit
 
                     if (b.Map != null)
                     {
-                        if (a.Map == null) a.Map = new Dictionary<Unit, Unit>();
+                        if (a.Map == null) a.Map = new Dictionary<Unit, Unit>(UnitKeyComparer.Instance);
                         foreach (KeyValuePair<Unit, Unit> u in b.Map)
                             if (!a.Map.ContainsKey(u.Key)) a.Map.Add(u.Key, u.Value);
                     }

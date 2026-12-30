@@ -1,0 +1,34 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+{
+	// Chaves de tipos diferentes são chaves diferentes, mesmo com o mesmo hash.
+	// -1 e false têm o mesmo hash no .NET; antes isto lançava "Could not compare!".
+	var t = Table()
+	t[-1] = "menos um"
+	t[false] = "falso"
+	assert(t[-1], "menos um", "Failed key -1 next to false.")
+	assert(t[false], "falso", "Failed key false next to -1.")
+
+	var u = Table()
+	u[1] = "inteiro"
+	u[1.0] = "float"
+	u[true] = "verdadeiro"
+	u['a'] = "char"
+	u["a"] = "string"
+	assert(u[1], "inteiro", "Failed integer key.")
+	assert(u[1.0], "float", "Failed float key next to integer.")
+	assert(u[true], "verdadeiro", "Failed bool key next to integer.")
+	assert(u['a'], "char", "Failed char key.")
+	assert(u["a"], "string", "Failed string key next to char.")
+
+	// Sobrescrever com o mesmo tipo continua funcionando.
+	u[1] = "outro"
+	assert(u[1], "outro", "Failed overwrite of integer key.")
+	assert(u[1.0], "float", "Failed float key after integer overwrite.")
+
+	// O == continua estrito entre tipos diferentes.
+	var mixed = try(\{ var r = (-1 == false) }, [])
+	assert(mixed:get_error():contains("Could not compare!"), true, "Failed: == between types should still fail.")
+}
+return assert_counter.get_error_counter()

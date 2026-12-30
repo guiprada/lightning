@@ -38,8 +38,9 @@ Sem uma suíte confiável não dá para acelerar nem reescrever nada com seguran
 
 Bugs já confirmados no `main` (lista do trabalho de 30/12):
 
-- `Unit.Equals` lança exceção quando os tipos diferem; `-1` e `false` têm o mesmo
-  hash, então um Map com as duas chaves quebra.
+- O `==` entre tipos diferentes lança erro de propósito (fail-fast, decisão do
+  `main`). Mas `-1` e `false` têm o mesmo hash, então uma tabela com as duas
+  chaves quebrava. Corrigido no main-claude (ver Diário).
 - `TableUnit.Set` faz cast para `int` e preenche com Void até o índice; um índice
   enorme aloca memória sem limite.
 - `TableUnit.Get` lança `not_found` e engole exceções da tabela de extensão.
@@ -123,6 +124,8 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   Resultado: 40 de 40 passando. Rodando cada arquivo sozinho, o `main` falha
   em `up_value` e `compound_calls` (índice fora do intervalo); com os PRs de
   upvalue (#4, #5, #16, #17) os dois passam.
-- Próximo: Fase 2, começando pela igualdade (`-1 == false` lança "Could not
-  compare!" em vez de dar `false`) e pelas mensagens de erro do parser, que hoje
-  dizem só "Parser Error!".
+- 30/12: chaves de tabela de tipos diferentes agora são chaves diferentes
+  (`UnitKeyComparer`). Antes, `t[-1]` ao lado de `t[false]` lançava "Could not
+  compare!". O `==` continua estrito entre tipos, como no `main`. Teste novo:
+  `tabelas/chaves_de_tipos.ltn`.
+- Próximo: mensagens de erro do parser, que hoje dizem só "Parser Error!".
