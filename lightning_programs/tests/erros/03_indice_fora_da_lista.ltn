@@ -1,0 +1,4 @@
+// espera: Value not found!
+// Índice fora da lista.
+var l = [1, 2]
+write_line(l[99])

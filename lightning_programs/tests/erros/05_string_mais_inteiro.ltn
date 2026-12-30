@@ -1,0 +1,3 @@
+// espera: Operation not supported!
+// Somar string com inteiro (use ..).
+write_line("a" + 1)

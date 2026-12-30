@@ -1,0 +1,4 @@
+// espera: Program returned ERROR
+// Chamar um valor que não é função.
+var a = 1
+a()

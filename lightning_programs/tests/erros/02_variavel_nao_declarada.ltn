@@ -1,0 +1,3 @@
+// espera: Compiler Error!
+// Variável usada sem declarar.
+write_line(nao_declarada)

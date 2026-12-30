@@ -1,0 +1,3 @@
+// espera: Could not find file
+// Módulo que não existe.
+require("tests/erros/nao_existe.ltn")

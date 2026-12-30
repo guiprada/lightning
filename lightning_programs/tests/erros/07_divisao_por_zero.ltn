@@ -1,0 +1,4 @@
+// espera: Attempted to divide by zero
+// Divisão inteira por zero.
+var a = 1 / 0
+write_line(a)

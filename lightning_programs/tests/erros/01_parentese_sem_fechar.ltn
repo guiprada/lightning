@@ -1,0 +1,3 @@
+// espera: Parser Error!
+// Parêntese sem fechar.
+var a = (1 + 2
