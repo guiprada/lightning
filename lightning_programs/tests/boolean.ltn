@@ -47,4 +47,25 @@ var assert_not = assert_counter.assert_not
 	assert(false, false, "Failed bool sanity check 2.")
 	assert_not(true, false, "Failed bool sanity check 3.")
 }
+{
+	// Short-circuit: right side must NOT be evaluated when not needed.
+	// Out-of-bounds index: would throw if evaluated.
+	var t = [1, 2]
+	assert(false, false and t[99], "Failed and short-circuit: right evaluated on false left.")
+	assert(true,  true  or  t[99], "Failed or short-circuit: right evaluated on true left.")
+
+	// Side-effect counter: must stay 0 when right is not evaluated.
+	var counter = 0
+	var inc = \{ counter = counter + 1; return true }
+	assert(false, false and inc(), "Failed and short-circuit result.")
+	assert(0, counter, "Failed and short-circuit: inc() was called.")
+	assert(true, true or inc(), "Failed or short-circuit result.")
+	assert(0, counter, "Failed or short-circuit: inc() was called.")
+
+	// Right IS evaluated when needed.
+	assert(true,  true  and inc(), "Failed and: right should be called when left is true.")
+	assert(1, counter, "Failed and: inc() should have been called once.")
+	assert(false, false or  inc(), "Failed or: right should be called when left is false.")
+	assert(2, counter, "Failed or: inc() should have been called a second time.")
+}
 return assert_counter.get_error_counter()
