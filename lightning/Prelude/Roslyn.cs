@@ -20,7 +20,7 @@ namespace lightningPrelude
     {
         public static TableUnit GetTableUnit()
         {
-            TableUnit roslyn = new TableUnit(null);
+            TableUnit roslyn = new TableUnit();
 #if ROSLYN
             roslyn.Set("enabled", true);
 
