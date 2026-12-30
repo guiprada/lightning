@@ -170,8 +170,9 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   quando os dois lados são inteiros (ou floats, ou bools no `==`): o tipo é
   testado por referência ao `TypeUnit`, sem a chamada virtual `UnitType`, e as
   comparações não passam mais por `CompareTo(object)`, que fazia boxing a cada
-  `<`. Medianas na mesma máquina, antes e depois: laço 600 → 407 ms, fib
-  405 → 303 ms, closures 387 → 283 ms (a variação entre execuções é alta).
+  `<`. Nas medianas desta máquina, laço, fib e closures ficaram de 15 a 30% mais
+  rápidos (laço de ~600 para 400 a 500 ms); a variação entre execuções é alta,
+  então o número exato muda de rodada para rodada.
   Os casos mistos continuam indo para os operadores antigos, com os mesmos
   erros.
 - Próximo na velocidade: superinstruções para os padrões do laço
