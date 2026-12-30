@@ -1,4 +1,5 @@
 // Laço com aritmética de inteiros e variáveis locais.
+var inicio = time.now()
 {
 	var soma = 0
 	for (var i = 0; i < 3000000; i++)
@@ -6,4 +7,5 @@
 	if (soma != 8999997000000)
 		return 1
 }
+write_line("tempo_ms: " .. inicio:elapsed())
 return 0

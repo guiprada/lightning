@@ -1,4 +1,5 @@
 // Chamadas de método em uma tabela com protótipo.
+var inicio = time.now()
 {
 	var ponto = Table()
 	ponto.x = 0
@@ -12,4 +13,5 @@
 	if (ponto.x != 500000)
 		return 1
 }
+write_line("tempo_ms: " .. inicio:elapsed())
 return 0

@@ -1,4 +1,5 @@
 // Concatenação e métodos de string.
+var inicio = time.now()
 {
 	var s = ""
 	for (var i = 0; i < 20000; i++)
@@ -12,4 +13,5 @@
 	if (achados != 20000)
 		return 1
 }
+write_line("tempo_ms: " .. inicio:elapsed())
 return 0

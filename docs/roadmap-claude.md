@@ -152,4 +152,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   `concorrencia/escrita_paralela.ltn`.
 - Ainda inseguro: métodos que mudam a tabela (`push`, `pop`, `map`...)
   chamados de tarefas paralelas não usam lock.
-- Próximo: Fase 3, começando por benchmarks.
+- 30/12: Fase 3 começou com medidas. Seis benchmarks em
+  `lightning_programs/benchmarks/` (fib, laço, tabelas, closures, métodos,
+  strings), cada um conferindo o próprio resultado e medindo o próprio tempo;
+  `--benchmarks` no executor, `--salvar` guarda em `resultados.tsv`. O build do
+  `main` erra o resultado do benchmark de closures (2000 contadores criados em
+  laço), o que bate com o bug de upvalue que os PRs #4/#5/#16/#17 corrigem.
+- Próximo na velocidade: locks por posição para globais e upvalues (hoje todo
+  valor numérico divide o mesmo objeto de lock, `TypeUnit.Float` etc.), depois
+  superinstruções para os padrões do laço (`LOAD_VARIABLE` + `LOAD_DATA` +
+  operação).

@@ -1,4 +1,5 @@
 // Escrever e ler uma lista e um mapa.
+var inicio = time.now()
 {
 	var n = 300000
 	var lista = Table()
@@ -15,4 +16,5 @@
 	if (mapa:size() != 1000)
 		return 1
 }
+write_line("tempo_ms: " .. inicio:elapsed())
 return 0

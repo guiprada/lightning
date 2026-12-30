@@ -1,4 +1,5 @@
 // Chamadas recursivas: fib(29).
+var inicio = time.now()
 function fib(n)
 {
 	if (n < 2)
@@ -8,4 +9,5 @@ function fib(n)
 var r = fib(29)
 if (r != 514229)
 	return 1
+write_line("tempo_ms: " .. inicio:elapsed())
 return 0

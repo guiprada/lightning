@@ -338,7 +338,7 @@ namespace lightningTestRunner
 
             string commit = Git(programs_dir, "rev-parse --short HEAD") ?? "?";
             string branch = Git(programs_dir, "rev-parse --abbrev-ref HEAD") ?? "?";
-            Console.WriteLine($"Benchmarks em {branch} {commit}, {times} vezes cada; tempo inclui iniciar o processo.\n");
+            Console.WriteLine($"Benchmarks em {branch} {commit}, {times} vezes cada.\n");
             Console.WriteLine($"{"benchmark",-14} {"melhor",8} {"mediana",8}");
 
             int failed = 0;
@@ -353,7 +353,7 @@ namespace lightningTestRunner
                 {
                     Outcome o = Run(interpreter, programs_dir, t, timeout_seconds);
                     if (!o.Passed) error = o.Reason;
-                    else ms.Add(o.Milliseconds);
+                    else ms.Add(Measured(o));
                 }
                 if (error != null)
                 {
@@ -377,6 +377,19 @@ namespace lightningTestRunner
                 Console.WriteLine("\nSalvo em benchmarks/resultados.tsv");
             }
             return failed == 0 ? 0 : 1;
+        }
+
+        // A benchmark that prints "tempo_ms: <n>" measures itself, without the
+        // time to start the process; otherwise use the wall time of the process.
+        static long Measured(Outcome o)
+        {
+            foreach (string raw in o.Output.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("tempo_ms:") && double.TryParse(line.Substring(9).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+                    return (long)v;
+            }
+            return o.Milliseconds;
         }
 
         static string Git(string dir, string arguments)

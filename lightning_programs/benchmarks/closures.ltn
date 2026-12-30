@@ -1,4 +1,5 @@
 // Closures que capturam e mudam upvalues.
+var inicio = time.now()
 {
 	function contador()
 	{
@@ -15,4 +16,5 @@
 	if (total != 250500000)
 		return 1
 }
+write_line("tempo_ms: " .. inicio:elapsed())
 return 0
