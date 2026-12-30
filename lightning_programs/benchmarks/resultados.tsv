@@ -1,0 +1,7 @@
+data	branch	commit	benchmark	melhor_ms	mediana_ms
+2026-12-30 17:39	main-claude	8c9092a	closures	462	547
+2026-12-30 17:39	main-claude	8c9092a	fib	464	544
+2026-12-30 17:39	main-claude	8c9092a	laco	653	744
+2026-12-30 17:39	main-claude	8c9092a	metodos	701	738
+2026-12-30 17:39	main-claude	8c9092a	strings	343	388
+2026-12-30 17:40	main-claude	8c9092a	tabelas	546	690

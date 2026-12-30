@@ -1,0 +1,15 @@
+// Chamadas de método em uma tabela com protótipo.
+{
+	var ponto = Table()
+	ponto.x = 0
+	ponto.anda = function(self, d)
+	{
+		self.x = self.x + d
+		return self.x
+	}
+	for (var i = 0; i < 500000; i++)
+		ponto:anda(1)
+	if (ponto.x != 500000)
+		return 1
+}
+return 0

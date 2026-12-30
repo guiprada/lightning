@@ -17,6 +17,9 @@
 //   --tempo <segundos>         tempo limite por arquivo (padrão 60)
 //   --lista                    só lista os testes
 //   --verboso                  mostra a saída de todos os testes
+//   --benchmarks               roda lightning_programs/benchmarks/*.ltn e mede o tempo
+//   --vezes <n>                quantas vezes rodar cada benchmark (padrão 5)
+//   --salvar                   junta o resultado em benchmarks/resultados.tsv
 // Filtros: partes do nome, como "tipos" ou "tabelas/map".
 
 using System;
@@ -56,6 +59,9 @@ namespace lightningTestRunner
             int timeout_seconds = 60;
             bool list_only = false;
             bool verbose = false;
+            bool benchmarks = false;
+            bool save = false;
+            int times = 5;
             List<string> filters = new List<string>();
 
             for (int i = 0; i < args.Length; i++)
@@ -78,6 +84,17 @@ namespace lightningTestRunner
                     case "--verbose":
                         verbose = true;
                         break;
+                    case "--benchmarks":
+                        benchmarks = true;
+                        break;
+                    case "--vezes":
+                    case "--times":
+                        times = int.Parse(args[++i]);
+                        break;
+                    case "--salvar":
+                    case "--save":
+                        save = true;
+                        break;
                     default:
                         filters.Add(args[i].Replace('\\', '/'));
                         break;
@@ -89,6 +106,17 @@ namespace lightningTestRunner
             {
                 Console.WriteLine("Não achei a pasta lightning_programs. Rode a partir da raiz do repositório.");
                 return 2;
+            }
+
+            if (benchmarks)
+            {
+                interpreter ??= FindInterpreter(programs_dir);
+                if (interpreter == null || !File.Exists(interpreter))
+                {
+                    Console.WriteLine("Não achei o interpretador. Compile antes ou passe --interpretador <caminho>.");
+                    return 2;
+                }
+                return RunBenchmarks(interpreter, programs_dir, filters, times, timeout_seconds, save);
             }
 
             List<TestCase> tests = Collect(programs_dir, filters);
@@ -294,6 +322,83 @@ namespace lightningTestRunner
                 o.Reason = count + " assert(s) falharam";
             }
             return o;
+        }
+
+        static int RunBenchmarks(string interpreter, string programs_dir, List<string> filters, int times, int timeout_seconds, bool save)
+        {
+            string dir = Path.Combine(programs_dir, "benchmarks");
+            if (!Directory.Exists(dir))
+            {
+                Console.WriteLine("Não achei lightning_programs/benchmarks.");
+                return 2;
+            }
+            List<string> files = Directory.GetFiles(dir, "*.ltn").OrderBy(f => f, StringComparer.Ordinal)
+                .Where(f => filters.Count == 0 || filters.Any(x => Path.GetFileNameWithoutExtension(f).Contains(x)))
+                .ToList();
+
+            string commit = Git(programs_dir, "rev-parse --short HEAD") ?? "?";
+            string branch = Git(programs_dir, "rev-parse --abbrev-ref HEAD") ?? "?";
+            Console.WriteLine($"Benchmarks em {branch} {commit}, {times} vezes cada; tempo inclui iniciar o processo.\n");
+            Console.WriteLine($"{"benchmark",-14} {"melhor",8} {"mediana",8}");
+
+            int failed = 0;
+            List<string> rows = new List<string>();
+            foreach (string file in files)
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                TestCase t = new TestCase { Path = "benchmarks/" + Path.GetFileName(file), Name = "benchmarks/" + name };
+                List<long> ms = new List<long>();
+                string error = null;
+                for (int k = 0; k < times && error == null; k++)
+                {
+                    Outcome o = Run(interpreter, programs_dir, t, timeout_seconds);
+                    if (!o.Passed) error = o.Reason;
+                    else ms.Add(o.Milliseconds);
+                }
+                if (error != null)
+                {
+                    failed++;
+                    Console.WriteLine($"{name,-14} FALHOU: {error}");
+                    continue;
+                }
+                ms.Sort();
+                long best = ms[0];
+                long median = ms[ms.Count / 2];
+                Console.WriteLine($"{name,-14} {best,6} ms {median,6} ms");
+                rows.Add(string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm"), branch, commit, name, best, median));
+            }
+
+            if (save && rows.Count > 0)
+            {
+                string results = Path.Combine(dir, "resultados.tsv");
+                if (!File.Exists(results))
+                    File.WriteAllText(results, "data\tbranch\tcommit\tbenchmark\tmelhor_ms\tmediana_ms\n");
+                File.AppendAllLines(results, rows);
+                Console.WriteLine("\nSalvo em benchmarks/resultados.tsv");
+            }
+            return failed == 0 ? 0 : 1;
+        }
+
+        static string Git(string dir, string arguments)
+        {
+            try
+            {
+                ProcessStartInfo info = new ProcessStartInfo("git", arguments)
+                {
+                    WorkingDirectory = dir,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                };
+                using Process p = Process.Start(info);
+                string output = p.StandardOutput.ReadToEnd().Trim();
+                p.WaitForExit();
+                return p.ExitCode == 0 ? output : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         // Tira da saída as linhas que o interpretador sempre imprime no fim.

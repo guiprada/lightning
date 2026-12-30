@@ -1,0 +1,18 @@
+// Closures que capturam e mudam upvalues.
+{
+	function contador()
+	{
+		var c = 0
+		return \{ c = c + 1; return c }
+	}
+	var total = 0
+	for (var k = 0; k < 2000; k++)
+	{
+		var f = contador()
+		for (var i = 0; i < 500; i++)
+			total = total + f()
+	}
+	if (total != 250500000)
+		return 1
+}
+return 0

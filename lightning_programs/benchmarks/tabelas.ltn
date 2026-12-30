@@ -1,0 +1,18 @@
+// Escrever e ler uma lista e um mapa.
+{
+	var n = 300000
+	var lista = Table()
+	for (var i = 0; i < n; i++)
+		lista[i] = i
+	var mapa = Table()
+	for (var i = 0; i < n; i++)
+		mapa["k" .. math.mod(i, 1000)] = i
+	var soma = 0
+	for (var i = 0; i < n; i++)
+		soma = soma + lista[i]
+	if (soma != 44999850000)
+		return 1
+	if (mapa:size() != 1000)
+		return 1
+}
+return 0

@@ -1,0 +1,9 @@
+// Laço com aritmética de inteiros e variáveis locais.
+{
+	var soma = 0
+	for (var i = 0; i < 3000000; i++)
+		soma = soma + i * 3 - i
+	if (soma != 8999997000000)
+		return 1
+}
+return 0
