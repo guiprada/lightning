@@ -68,12 +68,16 @@ namespace lightningUnit
                 Float start = vm.GetNumber(1);
                 Float end = vm.GetNumber(2);
 
-                if (end < input_string.Length)
+                // slice(start, end): end is exclusive, so slice(0, length) is the
+                // whole string. Out of range fails like an index out of a list
+                // (it used to return true, and refused end == length).
+                if (start >= 0 && start <= end && end <= input_string.Length)
                 {
                     string result = input_string.Substring((int)start, (int)(end - start));
                     return new Unit(result);
                 }
-                return new Unit(true);
+                Logger.LogLine("String slice out of range: " + start + ", " + end + " on length " + input_string.Length, Defaults.Config.VMLogFile);
+                throw Exceptions.out_of_bounds;
             }
             methodTable.Set("slice", new IntrinsicUnit("string_slice", StringSlice, 3));
 
@@ -84,14 +88,15 @@ namespace lightningUnit
                 StringUnit val_input_string = vm.GetStringUnit(0);
                 string input_string = val_input_string.ToString();
                 Float start = vm.GetNumber(1);
-                if (start < input_string.Length)
+                if (start >= 0 && start <= input_string.Length)
                 {
                     Float end = input_string.Length;
                     string result = input_string.Substring((int)start, (int)(end - start));
                     val_input_string.content = input_string.Substring(0, (int)start);
                     return new Unit(result);
                 }
-                return new Unit(true);
+                Logger.LogLine("String split out of range: " + start + " on length " + input_string.Length, Defaults.Config.VMLogFile);
+                throw Exceptions.out_of_bounds;
             }
             methodTable.Set("split", new IntrinsicUnit("string_split", StringSplit, 2));
 

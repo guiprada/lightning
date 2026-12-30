@@ -49,4 +49,25 @@ var assert_not = assert_counter.assert_not
 	assert("another_string":teste1(), "another_string", "Failed Adding Methods to String Test 2.")
 	assert(a_string:get_extension_table():unwrap(), string_extension_table, "Failed Adding Methods to String Test 3.")
 }
+{
+	// slice(inicio, fim): o fim é exclusivo.
+	var s = "abcdef"
+	assert(s:slice(0, 3), "abc", "Failed slice start.")
+	assert(s:slice(2, 6), "cdef", "Failed slice up to the end.")
+	assert(s:slice(0, 6), "abcdef", "Failed slice of the whole string.")
+	assert(s:slice(3, 3), "", "Failed empty slice.")
+	var fora = try(\{ var r = s:slice(2, 7) }, [])
+	assert(fora:get_error():contains("Out of bounds!"), true, "Failed slice past the end.")
+	var invertido = try(\{ var r = s:slice(4, 2) }, [])
+	assert(invertido:get_error():contains("Out of bounds!"), true, "Failed slice with end before start.")
+
+	// split(i) corta a string em i e devolve o resto.
+	var t = "abcdef"
+	assert(t:split(2), "cdef", "Failed split result.")
+	assert(t, "ab", "Failed split keeps the start.")
+	var u = "abc"
+	assert(u:split(3), "", "Failed split at the end.")
+	var fora_split = try(\{ var r = "abc":split(4) }, [])
+	assert(fora_split:get_error():contains("Out of bounds!"), true, "Failed split past the end.")
+}
 return assert_counter.get_error_counter()
