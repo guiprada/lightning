@@ -1,0 +1,32 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+{
+	// Um índice muito longe da lista vai para o mapa: não aloca a lista inteira.
+	var t = Table()
+	t[1000000000] = "longe"
+	assert(t[1000000000], "longe", "Failed far integer key.")
+	assert(t:size(), 1, "Failed: far key should not create a billion slots.")
+
+	// Um índice além do int de 32 bits não cai em outro índice.
+	var u = [10, 20, 30]
+	u[4294967297] = "grande"
+	assert(u[1], 20, "Failed: key 2^32+1 overwrote index 1.")
+	assert(u[4294967297], "grande", "Failed key beyond 32 bits.")
+
+	// Um buraco pequeno continua sendo preenchido como antes.
+	var v = Table()
+	v[3] = "c"
+	assert(v[3], "c", "Failed small gap.")
+	assert(v:size(), 4, "Failed: small gap should still fill the list.")
+
+	// Quando a lista alcança uma chave que estava no mapa, ela vira lista.
+	var w = Table()
+	w[2000] = "x"
+	for (var i = 0; i < 2000; i++)
+		w[i] = i
+	assert(w[2000], "x", "Failed key moved from map into the list.")
+	assert(w[1999], 1999, "Failed list fill up to the old map key.")
+	assert(w:size(), 2001, "Failed: moved key should not be counted twice.")
+}
+return assert_counter.get_error_counter()

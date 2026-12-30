@@ -132,5 +132,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   posição. O interpretador lista cada erro; `require` e `eval` dizem qual
   módulo falhou e as primeiras mensagens (o texto antigo, como "Parsing Error!",
   continua no começo). Teste novo: `erros/08_modulo_com_erro.ltn`.
-- Próximo: `TableUnit.Set` com índice enorme, `TableUnit.Get` engolindo erros,
-  `StringSlice`, `tasks()` e o lock do `SET`.
+- 30/12: tabelas. Um índice inteiro longe da lista (mais de 1024 posições, ou
+  mais que o tamanho atual) vai para o mapa em vez de alocar a lista até lá; um
+  índice além de 32 bits não cai mais em outro índice (`(int)` truncava). Quando a
+  lista alcança uma chave que estava no mapa, a chave passa para a lista.
+  `Get` não usa mais try/catch na tabela de extensão (`TryGet`). Teste novo:
+  `tabelas/indices_grandes.ltn`.
+- Próximo: `StringSlice`, `tasks()` e o lock do `SET`.

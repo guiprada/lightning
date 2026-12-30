@@ -145,25 +145,55 @@ namespace lightningUnit
         {
             Set(p_key, new Unit(p_value));
         }
+        // Integer keys go to Elements when they fall inside it, right after it,
+        // or after a small gap (filled with Void). Anything farther, negative or
+        // beyond int range goes to Map, so t[1000000000] = x no longer allocates
+        // a billion slots and t[4294967297] no longer lands on t[1].
+        const int MaxElementsGap = 1024;
+
         public override void Set(Unit p_key, Unit p_value)
         {
             if (p_key.UnitType == UnitType.Integer)
             {
-                int index = (int)p_key.integerValue;
-                if (index >= 0)
+                long key = p_key.integerValue;
+                int count = ElementsSize;
+                if (key >= 0 && key < count)
                 {
+                    Elements[(int)key] = p_value;
+                    return;
+                }
+                if (key >= count && key - count <= System.Math.Max(MaxElementsGap, count))
+                {
+                    int index = (int)key;
                     if (Elements == null) Elements = new List<Unit>();
                     while (Elements.Count < index)
-                        Elements.Add(new Unit(UnitType.Void));
-                    if (index < Elements.Count)
-                        Elements[index] = p_value;
-                    else
-                        Elements.Add(p_value);
+                    {
+                        // a gap slot may already live in Map from an earlier far Set
+                        Elements.Add(TakeFromMap(Elements.Count, out Unit moved) ? moved : new Unit(UnitType.Void));
+                    }
+                    TakeFromMap(index, out _);
+                    Elements.Add(p_value);
+                    // pull in the integer keys that now follow the list
+                    while (TakeFromMap(Elements.Count, out Unit next))
+                        Elements.Add(next);
                     return;
                 }
             }
             if (Map == null) Map = new Dictionary<Unit, Unit>(UnitKeyComparer.Instance);
             Map[p_key] = p_value;
+        }
+
+        bool TakeFromMap(int p_index, out Unit p_value)
+        {
+            p_value = default;
+            if (Map == null || Map.Count == 0) return false;
+            Unit key = new Unit((Integer)p_index);
+            if (Map.TryGetValue(key, out p_value))
+            {
+                Map.Remove(key);
+                return true;
+            }
+            return false;
         }
 
         public void Push(Unit p_value)
@@ -172,24 +202,27 @@ namespace lightningUnit
         }
         public override Unit Get(Unit p_key)
         {
-            Unit found;
-            if (p_key.UnitType == UnitType.Integer)
-            {
-                if (Elements != null)
-                {
-                    int index = (int)p_key.integerValue;
-                    if (index >= 0 && index < Elements.Count)
-                        return Elements[index];
-                }
-            }
-            if (Map != null && Map.TryGetValue(p_key, out found)) return found;
-            if (ExtensionTable != null)
-            {
-                try { return ExtensionTable.Get(p_key); } catch { }
-            }
-            if (methodTable.Map.TryGetValue(p_key, out found)) return found;
+            if (TryGet(p_key, out Unit found)) return found;
             Logger.LogLine("Table does not contain: " + p_key.ToString(), Defaults.Config.VMLogFile);
             throw Exceptions.not_found;
+        }
+
+        // Same lookup as Get, without exceptions. The extension table used to be
+        // read with try/catch, which also hid real errors raised inside it.
+        public bool TryGet(Unit p_key, out Unit p_found)
+        {
+            if (p_key.UnitType == UnitType.Integer && Elements != null)
+            {
+                long index = p_key.integerValue;
+                if (index >= 0 && index < Elements.Count)
+                {
+                    p_found = Elements[(int)index];
+                    return true;
+                }
+            }
+            if (Map != null && Map.TryGetValue(p_key, out p_found)) return true;
+            if (ExtensionTable != null && ExtensionTable.TryGet(p_key, out p_found)) return true;
+            return methodTable.Map.TryGetValue(p_key, out p_found);
         }
 
         public OptionUnit Pop()
@@ -212,9 +245,9 @@ namespace lightningUnit
             {
                 if (Elements != null)
                 {
-                    int index = (int)p_key.integerValue;
+                    long index = p_key.integerValue;
                     if (index >= 0 && index < Elements.Count)
-                        return new OptionUnit(Elements[index]);   // IsOK=true if value, false if Void
+                        return new OptionUnit(Elements[(int)index]);   // IsOK=true if value, false if Void
                 }
                 // negative or out-of-range: fall through to Map
             }
