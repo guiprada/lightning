@@ -558,28 +558,75 @@ namespace lightningCompiler
 
 		private void ChunkLogical(LogicalNode p_node)
 		{
-			ChunkIt(p_node.Left);
-			ChunkIt(p_node.Right);
-
-			OpCode this_opcode;
 			switch (p_node.Op)
 			{
 				case OperatorType.AND:
-					this_opcode = OpCode.AND;
+				{
+					// left; JUMP_IF_NOT_TRUE → LOAD_FALSE; right; JUMP_IF_NOT_TRUE → LOAD_FALSE; LOAD_TRUE; JUMP → end; LOAD_FALSE
+					ChunkIt(p_node.Left);
+					int jump1 = instructionCounter;
+					Add(OpCode.JUMP_IF_NOT_TRUE, 0, p_node.PositionData);
+
+					ChunkIt(p_node.Right);
+					int jump2 = instructionCounter;
+					Add(OpCode.JUMP_IF_NOT_TRUE, 0, p_node.PositionData);
+
+					Add(OpCode.LOAD_TRUE, p_node.PositionData);
+					int jumpEnd = instructionCounter;
+					Add(OpCode.JUMP, 0, p_node.PositionData);
+
+					int falseLabel = instructionCounter;
+					Add(OpCode.LOAD_FALSE, p_node.PositionData);
+
+					int endLabel = instructionCounter;
+					chunk.FixInstruction(jump1,    null, (Operand)(falseLabel - jump1),  null, null);
+					chunk.FixInstruction(jump2,    null, (Operand)(falseLabel - jump2),  null, null);
+					chunk.FixInstruction(jumpEnd,  null, (Operand)(endLabel   - jumpEnd), null, null);
 					break;
+				}
 				case OperatorType.OR:
-					this_opcode = OpCode.OR;
+				{
+					// Mirror of and: left; JUMP_IF_NOT_TRUE → check_right; LOAD_TRUE; JUMP → end;
+					//                check_right: right; JUMP_IF_NOT_TRUE → LOAD_FALSE; LOAD_TRUE; JUMP → end; LOAD_FALSE
+					ChunkIt(p_node.Left);
+					int jumpToRight = instructionCounter;
+					Add(OpCode.JUMP_IF_NOT_TRUE, 0, p_node.PositionData);
+
+					Add(OpCode.LOAD_TRUE, p_node.PositionData);
+					int jumpEnd1 = instructionCounter;
+					Add(OpCode.JUMP, 0, p_node.PositionData);
+
+					int rightLabel = instructionCounter;
+					chunk.FixInstruction(jumpToRight, null, (Operand)(rightLabel - jumpToRight), null, null);
+
+					ChunkIt(p_node.Right);
+					int jumpToFalse = instructionCounter;
+					Add(OpCode.JUMP_IF_NOT_TRUE, 0, p_node.PositionData);
+
+					Add(OpCode.LOAD_TRUE, p_node.PositionData);
+					int jumpEnd2 = instructionCounter;
+					Add(OpCode.JUMP, 0, p_node.PositionData);
+
+					int falseLabel = instructionCounter;
+					Add(OpCode.LOAD_FALSE, p_node.PositionData);
+
+					int endLabel = instructionCounter;
+					chunk.FixInstruction(jumpToFalse, null, (Operand)(falseLabel - jumpToFalse), null, null);
+					chunk.FixInstruction(jumpEnd1,    null, (Operand)(endLabel   - jumpEnd1),    null, null);
+					chunk.FixInstruction(jumpEnd2,    null, (Operand)(endLabel   - jumpEnd2),    null, null);
 					break;
+				}
 				case OperatorType.XOR:
-					this_opcode = OpCode.XOR;
+				{
+					ChunkIt(p_node.Left);
+					ChunkIt(p_node.Right);
+					Add(OpCode.XOR, p_node.PositionData);
 					break;
+				}
 				default:
 					Error("Unkown Logical operator " + p_node.Op.ToString(), p_node.PositionData);
-					this_opcode = OpCode.EXIT;
 					break;
 			}
-
-			Add(this_opcode, p_node.PositionData);
 		}
 
 		private void ChunkBlock(BlockNode p_node)
