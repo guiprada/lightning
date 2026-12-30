@@ -393,17 +393,31 @@ namespace lightningPrelude
                     vms[i] = p_vm.GetParallelVM();
                 }
 
+                // One Result per task, in order: Ok(return value) or the error.
+                // It used to return true even when every task had failed.
+                ResultUnit[] results = new ResultUnit[n_tasks];
                 System.Threading.Tasks.Parallel.For(0, n_tasks, (index) =>
                 {
                     List<Unit> args = new List<Unit>();
                     args.Add(arguments);
-                    vms[index].ProtectedCallFunction(func, args);
+                    try
+                    {
+                        results[index] = new ResultUnit(vms[index].CallFunction(func, args));
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.LogLine("Task " + index + " failed:\n" + e.ToString(), Defaults.Config.VMLogFile);
+                        results[index] = new ResultUnit(e);
+                    }
                 });
                 for (int i = 0; i<n_tasks; i++)
                 {
                     p_vm.RecycleVM(vms[i]);
                 }
-                return new Unit(true);
+                TableUnit result_table = new TableUnit();
+                foreach (ResultUnit r in results)
+                    result_table.Push(new Unit(r));
+                return new Unit(result_table);
             }
 
             functions.Add(new IntrinsicUnit("tasks", Tasks, 3));

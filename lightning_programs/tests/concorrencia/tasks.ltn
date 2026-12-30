@@ -1,0 +1,29 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+{
+	// tasks(n, f, arg) devolve uma lista com um Result por tarefa, na ordem.
+	function dobro(x)
+	{
+		return x * 2
+	}
+	var resultados = tasks(4, dobro, 21)
+	assert(resultados:size(), 4, "Failed tasks result count.")
+	for (var i = 0; i < 4; i++)
+	{
+		assert(resultados[i]:has_value(), true, "Failed tasks result " .. i .. " has value.")
+		assert(resultados[i]:unwrap(), 42, "Failed tasks result " .. i .. " value.")
+	}
+
+	// Uma tarefa que falha vira um Result com erro, e não derruba as outras.
+	function falha(x)
+	{
+		var l = [1]
+		return l[x]
+	}
+	var com_erro = tasks(3, falha, 99)
+	assert(com_erro:size(), 3, "Failed tasks error count.")
+	assert(com_erro[0]:is_error(), true, "Failed tasks error is_error.")
+	assert(com_erro[2]:get_error():contains("Value not found!"), true, "Failed tasks error message.")
+}
+return assert_counter.get_error_counter()

@@ -138,4 +138,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   lista alcança uma chave que estava no mapa, a chave passa para a lista.
   `Get` não usa mais try/catch na tabela de extensão (`TryGet`). Teste novo:
   `tabelas/indices_grandes.ltn`.
-- Próximo: `StringSlice`, `tasks()` e o lock do `SET`.
+- 30/12: `slice` e `split` de string. O fim do `slice` é exclusivo e
+  `slice(0, length)` funciona; fora do intervalo dá "Out of bounds!" (antes
+  devolvia `true`).
+- 30/12: `tasks(n, f, arg)` devolve uma lista com um Result por tarefa, na
+  ordem (antes devolvia sempre `true`, mesmo com todas as tarefas falhando). Uma
+  tarefa que falha não derruba as outras. Teste novo: `concorrencia/tasks.ltn`.
+- Próximo: o lock do `SET`.
