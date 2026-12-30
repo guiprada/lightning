@@ -1,3 +1,4 @@
+using System;
 using lightningVM;
 
 namespace lightningUnit
@@ -6,6 +7,10 @@ namespace lightningUnit
     {
         public Operand Address { get; private set; }
         public Operand Env { get; private set; }
+        // IsChained: true when this is a template upvalue that references an upvalue
+        // from the immediately enclosing closure's upvalue array (instead of a local var slot).
+        public bool IsChained { get; private set; }
+        public Operand ChainedIndex { get; private set; }
         private bool isCaptured;
         public bool IsCaptured { get { return isCaptured; } }
         private lightningVM.Memory<Unit> variables;
@@ -39,6 +44,20 @@ namespace lightningUnit
         {
             Address = p_Address;
             Env = p_Env;
+            IsChained = false;
+            ChainedIndex = 0;
+            isCaptured = false;
+            variables = null;
+            value = new Unit(UnitType.Void);
+        }
+
+        // Template constructor for chained upvalues: references enclosing closure's upvalue[p_ChainedIndex]
+        public UpValueUnit(Operand p_ChainedIndex, bool isChained)
+        {
+            Address = 0;
+            Env = 0;
+            IsChained = true;
+            ChainedIndex = p_ChainedIndex;
             isCaptured = false;
             variables = null;
             value = new Unit(UnitType.Void);
@@ -67,7 +86,26 @@ namespace lightningUnit
             return UpValue.ToBool();
         }
 
-        // Identity-based equality: UpValues are VM internals and should not be user-compared.
-        // Inherits HeapUnit.Equals (ReferenceEquals) and HeapUnit.GetHashCode (object identity hash).
+        public override bool Equals(object p_other)
+        {
+            Type other_type = p_other.GetType();
+            if (other_type == typeof(Unit))
+            {
+                if (((Unit)p_other).UnitType == UnitType.UpValue)
+                {
+                    if (UpValue.Equals(((Unit)p_other).heapUnitValue)) return true;
+                }
+            }
+            if (other_type == typeof(UpValueUnit))
+            {
+                if (UpValue.Equals(p_other)) return true;
+            }
+            return false;
+        }
+
+        public override int GetHashCode()
+        {
+            return UpValue.GetHashCode();
+        }
     }
 }
