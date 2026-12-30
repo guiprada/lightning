@@ -22,7 +22,7 @@ namespace interpreter
             }
             else if (args.Length == 1)
             {
-                RunFile(args[0]);
+                Environment.Exit(RunFile(args[0]));
             }
         }
 
@@ -53,14 +53,14 @@ namespace interpreter
             List<Token> tokens = scanner.Tokens;
             if (scanner.HasScanned == false) {
                 Console.WriteLine("Scanner Error!");
-                return 0;
+                return 1;
             }
 
             Parser parser = new Parser(tokens, name);
             Node program = parser.ParsedTree;
             if (parser.HasParsed == false) {
                 Console.WriteLine("Parser Error!");
-                return 0;
+                return 1;
             }
 
             Compiler chunker = new Compiler(program, name, Prelude.GetPrelude());
@@ -69,6 +69,7 @@ namespace interpreter
             {
                 VM vm = new VM(chunk);
                 ResultUnit result = vm.ProtectedRun();
+                int exit_code = (!result.HasValue && result.E != null) ? 1 : 0;
                 if (result.HasValue)
                     Console.WriteLine("Program returned: " + result.Value);
                 else if (result.E != null)
@@ -88,11 +89,12 @@ namespace interpreter
                 // Unit errors_unit = vm.GetGlobal(chunk, "errors");
                 // if (errors_unit.Type == UnitType.Integer)
                 //     Console.WriteLine("Total errors in test: " + errors_unit.integerValue);
+                return exit_code;
             }
             else
             {
                 Console.WriteLine("Compiler Error!");
-                return 0;
+                return 1;
             }
             return 0;
         }
