@@ -9,6 +9,9 @@ namespace lightningUnit
         public string Name { get; private set; }
         public Func<VM, Unit> Function { get; private set; }
         public Operand Arity { get; private set; }
+        // In a parallel VM, lock the first argument (the table the method runs
+        // on) for the length of the call.
+        public bool LocksTarget { get; set; }
 
         public override UnitType UnitType
         {

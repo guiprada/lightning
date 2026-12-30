@@ -941,6 +941,23 @@ namespace lightningUnit
                     return new Unit(true);                }
                 methodTable.Set("extend_to_size", new IntrinsicUnit("table_extend_to_size", ExtendToSize, 2));
                 //methodTable.Set("init", new IntrinsicUnit("list_init", Init, 2));
+
+                // Methods that only touch their own table, with no callback into
+                // the VM: a parallel VM locks the table while they run, like GET
+                // and SET. map, pmap, rmap, reduce and the iterators call back
+                // into Lightning and stay unlocked (a lock held there could
+                // deadlock against the tasks that pmap/rmap start).
+                string[] locking = {
+                    "clone", "size", "size_elem", "size_map", "clear",
+                    "to_string", "elements_to_string", "map_to_string",
+                    "indexes", "indexes_elements", "indexes_map",
+                    "set_extension_table", "unset_extension_table", "get_extension_table",
+                    "merge", "merge_elements", "merge_map",
+                    "push", "pop", "shorten", "split", "slice", "reverse", "sort", "shuffle",
+                    "extend_to_size",
+                };
+                foreach (string name in locking)
+                    ((IntrinsicUnit)methodTable.Map[new Unit(name)].heapUnitValue).LocksTarget = true;
             }
         }
     }

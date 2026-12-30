@@ -1229,7 +1229,15 @@ namespace lightningVM
                             else if (this_type == UnitType.Intrinsic)
                             {
                                 IntrinsicUnit this_intrinsic = (IntrinsicUnit)this_callable.heapUnitValue;
-                                Unit result = this_intrinsic.Function(this);
+                                Unit result;
+                                if (parallelVM && this_intrinsic.LocksTarget && this_intrinsic.Arity > 0)
+                                {
+                                    HeapUnit target = stack.Peek(0).heapUnitValue; // argument 0, as GetTable(0) reads it
+                                    lock (target)
+                                        result = this_intrinsic.Function(this);
+                                }
+                                else
+                                    result = this_intrinsic.Function(this);
                                 stack.top -= this_intrinsic.Arity;
                                 stack.Push(result);
                             }

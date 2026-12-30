@@ -150,8 +150,9 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   a tabela quando a VM é paralela (a VM principal não paga nada). `GET` e `SET`
   também deixaram de alocar um `Unit[]` a cada acesso. Teste novo:
   `concorrencia/escrita_paralela.ltn`.
-- Ainda inseguro: métodos que mudam a tabela (`push`, `pop`, `map`...)
-  chamados de tarefas paralelas não usam lock.
+- Ainda inseguro: `map`, `pmap`, `rmap`, `reduce` e os iteradores chamados de
+  tarefas paralelas não usam lock (chamam funções da Lightning; travar ali
+  poderia travar contra as tarefas que `pmap`/`rmap` criam).
 - 30/12: Fase 3 começou com medidas. Seis benchmarks em
   `lightning_programs/benchmarks/` (fib, laço, tabelas, closures, métodos,
   strings), cada um conferindo o próprio resultado e medindo o próprio tempo;
@@ -175,5 +176,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   então o número exato muda de rodada para rodada.
   Os casos mistos continuam indo para os operadores antigos, com os mesmos
   erros.
+- 30/12: métodos de tabela sem callback (`push`, `pop`, `sort`, `merge`,
+  `size`, `clone`...) travam a tabela quando chamados de uma VM paralela
+  (`IntrinsicUnit.LocksTarget`). Com 8 tarefas fazendo `push` na mesma lista, o
+  código antigo perdia itens em toda execução. Teste novo:
+  `concorrencia/metodos_paralelos.ltn`.
 - Próximo na velocidade: superinstruções para os padrões do laço
   (`LOAD_VARIABLE` + `LOAD_DATA` + operação).

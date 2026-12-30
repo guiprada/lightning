@@ -150,6 +150,9 @@ errors += require("tests/concorrencia/escrita_paralela.ltn")
 write_line("Parallel globals tests ...")
 errors += require("tests/concorrencia/globais_paralelas.ltn")
 
+write_line("Parallel method tests ...")
+errors += require("tests/concorrencia/metodos_paralelos.ltn")
+
 machine.trim()
 if (errors == 0){
     write_line("No errors found! :)")

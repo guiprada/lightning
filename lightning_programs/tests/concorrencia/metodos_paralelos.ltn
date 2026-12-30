@@ -1,0 +1,17 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+// push em uma lista compartilhada por várias tarefas ao mesmo tempo.
+var lista = Table()
+{
+	function empilha(n)
+	{
+		for (var i = 0; i < n; i++)
+			lista:push(i)
+	}
+	var r = tasks(8, empilha, 2000)
+	for (var t = 0; t < 8; t++)
+		assert(r[t]:is_error(), false, "Failed parallel push task " .. t .. ".")
+	assert(lista:size(), 16000, "Failed parallel push: lost items.")
+}
+return assert_counter.get_error_counter()
