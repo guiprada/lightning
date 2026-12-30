@@ -1,4 +1,4 @@
-﻿﻿using System;
+﻿using System;
 using System.Collections.Generic;
 
 using lightningTools;
@@ -205,7 +205,6 @@ namespace lightningVM
         }
 
         //////////////////////////// Accessors
-        ///
         public Unit GetUnit(int p_n)
         {
             return stack.Peek(p_n);
@@ -213,21 +212,20 @@ namespace lightningVM
 
         public string GetString(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.String)
+            if (stack.Peek(p_n).Type != UnitType.String)
             {
                 Logger.LogLine("Expected a String.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return ((StringUnit)this_value.heapUnitValue).content;
+            return ((StringUnit)stack.Peek(p_n).heapUnitValue).content;
         }
 
         public Float GetNumber(int p_n)
         {
             Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType == UnitType.Integer)
+            if (this_value.Type == UnitType.Integer)
                 return this_value.integerValue;
-            if (this_value.UnitType == UnitType.Float)
+            if (this_value.Type == UnitType.Float)
                 return this_value.floatValue;
 
             Logger.LogLine("Expected a Float or Integer.", Defaults.Config.VMLogFile);
@@ -237,7 +235,7 @@ namespace lightningVM
         public Float GetFloat(int p_n)
         {
             Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType == UnitType.Float)
+            if (this_value.Type == UnitType.Float)
                 return this_value.floatValue;
 
             Logger.LogLine("Expected a Float.", Defaults.Config.VMLogFile);
@@ -247,7 +245,7 @@ namespace lightningVM
         public Integer GetInteger(int p_n)
         {
             Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType == UnitType.Integer)
+            if (this_value.Type == UnitType.Integer)
                 return this_value.integerValue;
 
             Logger.LogLine("Expected a Integer.", Defaults.Config.VMLogFile);
@@ -256,92 +254,83 @@ namespace lightningVM
 
         public TableUnit GetTable(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Table)
+            if (stack.Peek(p_n).Type != UnitType.Table)
             {
                 Logger.LogLine("Expected a Table.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return (TableUnit)this_value.heapUnitValue;
+            return (TableUnit)stack.Peek(p_n).heapUnitValue;
         }
+
 
         public T GetWrappedContent<T>(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Wrapper)
+            if (stack.Peek(p_n).Type != UnitType.Wrapper)
             {
                 Logger.LogLine("Expected a Wrapper.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return ((WrapperUnit<T>)this_value.heapUnitValue).Unwrap();
+            return ((WrapperUnit<T>)stack.Peek(p_n).heapUnitValue).UnWrap();
         }
 
         public WrapperUnit<T> GetWrapperUnit<T>(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Wrapper)
+            if (stack.Peek(p_n).Type != UnitType.Wrapper)
             {
                 Logger.LogLine("Expected a Wrapper.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return (WrapperUnit<T>)this_value.heapUnitValue;
+            return (WrapperUnit<T>)stack.Peek(p_n).heapUnitValue;
         }
 
         public StringUnit GetStringUnit(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.String)
+            if (stack.Peek(p_n).Type != UnitType.String)
             {
                 Logger.LogLine("Expected a String.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return (StringUnit)this_value.heapUnitValue;
+            return (StringUnit)stack.Peek(p_n).heapUnitValue;
         }
 
         public char GetChar(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Char)
+            if (stack.Peek(p_n).Type != UnitType.Char)
             {
                 Logger.LogLine("Expected a Char.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return this_value.charValue;
+            return (stack.Peek(p_n).charValue);
         }
 
         public bool GetBool(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Boolean)
+            if (stack.Peek(p_n).Type != UnitType.Boolean)
             {
                 Logger.LogLine("Expected a Boolean.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return this_value.ToBool();
+            return stack.Peek(p_n).ToBool();
         }
 
-        // GetOptionUnit is intentionally strict - does NOT unwrap.
-        // Called by OptionUnit's own methods (is_ok, unwrap, etc.) where self IS the OptionUnit.
         public OptionUnit GetOptionUnit(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Option)
+            if (stack.Peek(p_n).Type != UnitType.Option)
             {
                 Logger.LogLine("Expected an Option.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return (OptionUnit)this_value.heapUnitValue;
+            return (OptionUnit)stack.Peek(p_n).heapUnitValue;
         }
 
         public ResultUnit GetResultUnit(int p_n)
         {
-            Unit this_value = stack.Peek(p_n);
-            if (this_value.UnitType != UnitType.Result)
+            if (stack.Peek(p_n).Type != UnitType.Result)
             {
                 Logger.LogLine("Expected an Result.", Defaults.Config.VMLogFile);
                 throw Exceptions.wrong_type;
             }
-            return (ResultUnit)this_value.heapUnitValue;
+            return (ResultUnit)stack.Peek(p_n).heapUnitValue;
         }
 
         //////////////////////////// End Accessors
@@ -359,7 +348,7 @@ namespace lightningVM
         }
         public Unit CallFunction(Unit p_callable, List<Unit> p_args = null)
         {
-            UnitType this_type = p_callable.UnitType;
+            UnitType this_type = p_callable.Type;
 
             if (this_type == UnitType.Function)
             {
@@ -418,10 +407,10 @@ namespace lightningVM
             IP = 0;
             ResultUnit result = Run();
             IP = before_call_IP;
-            if (result.E != null)
-                Error("Function Execution was not OK!");// never returns
-            else
+            if (result.IsOK)
                 return result.Value;
+            else
+                Error("Function Execution was not OK!");// never returns
 
             return new Unit(UnitType.Void);// this is dead code just to keep the compiler happy
         }
@@ -587,7 +576,7 @@ namespace lightningVM
                             Operand is_function_expression = instruction.opB;
                             Operand new_fun_address = instruction.opC;
                             Unit this_callable = data[new_fun_address];
-                            if (this_callable.UnitType == UnitType.Function)
+                            if (this_callable.Type == UnitType.Function)
                             {
                                 if (is_function_expression == 0)
                                     if (env == 0)// Global
@@ -610,8 +599,21 @@ namespace lightningVM
                                 List<UpValueUnit> new_upValues = new List<UpValueUnit>();
                                 foreach (UpValueUnit u in this_closure.UpValues)
                                 {
-                                    // here we convert env from shift based to absolute based
-                                    UpValueUnit new_upvalue = registeredUpValues.Get(u.Address, CalculateEnvShiftUpVal(u.Env));
+                                    UpValueUnit new_upvalue;
+                                    if (u.IsChained)
+                                        // Chained: reuse the upvalue from the immediately enclosing closure.
+                                        new_upvalue = upValues.GetAt(u.ChainedIndex);
+                                    else
+                                    {
+                                        // Direct: u.Env is relativeDepth (computed at compile time).
+                                        // runtimeEnv = registeredUpValues.Top - 1 - relativeDepth
+                                        // This is correct even when outer functions have returned and
+                                        // their registeredUpValues slots were recycled, because we
+                                        // measure depth from the current top rather than using an
+                                        // absolute slot index.
+                                        Operand runtimeEnv = (Operand)(registeredUpValues.Top - 1 - u.Env);
+                                        new_upvalue = registeredUpValues.Get(u.Address, runtimeEnv);
+                                    }
                                     new_upValues.Add(new_upvalue);
                                 }
                                 ClosureUnit new_closure = new ClosureUnit(this_closure.Function, new_upValues);
@@ -679,7 +681,7 @@ namespace lightningVM
                             Operand op = instruction.opB;
                             Unit new_value = stack.Peek();
 
-                            if (new_value.UnitType == UnitType.Void)
+                            if (new_value.Type == UnitType.Void)
                                 throw Exceptions.non_value_assign;
 
                             if (parallelVM == true)
@@ -827,9 +829,10 @@ namespace lightningVM
                                 indexes[i] = stack.Pop();
 
                             Unit value = stack.Pop();
-                            // All indexes use Get - zero-alloc, returns Unit directly
                             foreach (Unit v in indexes)
+                            {
                                 value = value.heapUnitValue.Get(v);
+                            }
                             stack.Push(value);
                             break;
                         }
@@ -847,10 +850,13 @@ namespace lightningVM
                             Unit this_table = stack.Pop();
 
                             for (int i = 0; i < indexes_counter - 1; i++)
-                                this_table = this_table.heapUnitValue.Get(indexes[i]);
+                            {
+                                Unit v = indexes[i];
+                                this_table = this_table.heapUnitValue.Get(v);
+                            }
                             Unit new_value = stack.Peek();
                             Unit index = indexes[indexes_counter - 1];
-                            UnitType index_type = indexes[indexes_counter - 1].UnitType;
+                            UnitType index_type = indexes[indexes_counter - 1].Type;
                             if (op == ASSIGN)
                             {
                                 this_table.heapUnitValue.Set(index, new_value);
@@ -1002,43 +1008,29 @@ namespace lightningVM
                         stack.Push(new Unit(!stack.Pop().Equals(stack.Pop())));
                         break;
                     case OpCode.GREATER_EQUALS:
-                        {
-                            IP++;
-                            Unit rhs = stack.Pop();
-                            Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) >= 0));
-                        }
+                        IP++;
+                        // the values are popped out of order from stack, so the logic is inverted!
+                        stack.Push(new Unit(stack.Pop().floatValue <= stack.Pop().floatValue));
                         break;
                     case OpCode.LESS_EQUALS:
-                        {
-                            IP++;
-                            Unit rhs = stack.Pop();
-                            Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) <= 0));
-                        }
+                        IP++;
+                        // the values are popped out of order from stack, so the logic is inverted!
+                        stack.Push(new Unit(stack.Pop().floatValue >= stack.Pop().floatValue));
                         break;
                     case OpCode.GREATER:
-                        {
-                            IP++;
-                            Unit rhs = stack.Pop();
-                            Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) > 0));
-                        }
+                        IP++;
+                        // the values are popped out of order from stack, so the logic is inverted!
+                        stack.Push(new Unit(stack.Pop().floatValue < stack.Pop().floatValue));
                         break;
                     case OpCode.LESS:
-                        {
-                            IP++;
-                            Unit rhs = stack.Pop();
-                            Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) < 0));
-                        }
+                        IP++;
+                        // the values are popped out of order from stack, so the logic is inverted!
+                        stack.Push(new Unit(stack.Pop().floatValue > stack.Pop().floatValue));
                         break;
                     case OpCode.NOT:
-                        {
-                            IP++;
-                            stack.Push(new Unit(!stack.Pop().ToBool()));
-                            break;
-                        }
+                        IP++;
+                        stack.Push(new Unit(!stack.Pop().ToBool()));
+                        break;
                     case OpCode.AND:
                         {
                             IP++;
@@ -1075,14 +1067,14 @@ namespace lightningVM
                         {
                             IP++;
 
-                            TableUnit new_table = new TableUnit();
+                            TableUnit new_table = new TableUnit(null);
 
                             int n_table = instruction.opA;
                             for (int i = 0; i < n_table; i++)
                             {
                                 Unit val = stack.Pop();
                                 Unit key = stack.Pop();
-                                new_table.Set(key, val);
+                                new_table.Map.Add(key, val);
                             }
 
                             stack.Push(new Unit(new_table));
@@ -1092,10 +1084,14 @@ namespace lightningVM
                         {
                             IP++;
 
+                            List<Unit> elements = new List<Unit>();
+
                             int n_table = instruction.opA;
-                            List<Unit> elements = new List<Unit>(n_table);
                             for (int i = 0; i < n_table; i++)
-                                elements.Add(stack.Pop());
+                            {
+                                Unit val = stack.Pop();
+                                elements.Add(val);
+                            }
 
                             stack.Push(new Unit(new TableUnit(elements, null)));
                             break;
@@ -1105,7 +1101,7 @@ namespace lightningVM
                             IP++;
 
                             Unit this_callable = stack.Pop();
-                            UnitType this_type = this_callable.UnitType;
+                            UnitType this_type = this_callable.Type;
 
                             if (this_type == UnitType.Function)
                             {
@@ -1154,7 +1150,7 @@ namespace lightningVM
                             }
                             else
                             {
-                                Error("Trying to call " + this_callable.UnitType);
+                                Error("Trying to call a " + this_callable.Type);
                             }
                             break;
                         }
