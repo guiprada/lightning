@@ -2,11 +2,11 @@ namespace lightningUnit
 {
 	public class TypeUnit : HeapUnit
     {
-        public static TypeUnit Float = new TypeUnit(UnitType.Float);
-        public static TypeUnit Integer = new TypeUnit(UnitType.Integer);
-        public static TypeUnit Boolean = new TypeUnit(UnitType.Boolean);
-        public static TypeUnit Char = new TypeUnit(UnitType.Char);
-        public static TypeUnit Void = new TypeUnit(UnitType.Void);
+        public static readonly TypeUnit Float = new TypeUnit(UnitType.Float);
+        public static readonly TypeUnit Integer = new TypeUnit(UnitType.Integer);
+        public static readonly TypeUnit Boolean = new TypeUnit(UnitType.Boolean);
+        public static readonly TypeUnit Char = new TypeUnit(UnitType.Char);
+        public static readonly TypeUnit Void = new TypeUnit(UnitType.Void);
 
         UnitType type;
 

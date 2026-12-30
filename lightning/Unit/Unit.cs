@@ -53,6 +53,11 @@ namespace lightningUnit
             }
         }
 
+        // Type checks without the virtual UnitType call, for the VM's fast paths.
+        public bool IsInteger => ReferenceEquals(heapUnitValue, TypeUnit.Integer);
+        public bool IsFloat => ReferenceEquals(heapUnitValue, TypeUnit.Float);
+        public bool IsBoolean => ReferenceEquals(heapUnitValue, TypeUnit.Boolean);
+
         public Unit(HeapUnit p_value) : this()
         {
             heapUnitValue = p_value;

@@ -166,5 +166,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   próprio `UpValueUnit`. Teste novo: `concorrencia/globais_paralelas.ltn` (ele
   também passava antes, porque números dividiam um lock só; ele protege contra
   regressão).
+- 30/12: caminhos rápidos no VM para `+`, `-`, `*`, comparações e `==`/`!=`
+  quando os dois lados são inteiros (ou floats, ou bools no `==`): o tipo é
+  testado por referência ao `TypeUnit`, sem a chamada virtual `UnitType`, e as
+  comparações não passam mais por `CompareTo(object)`, que fazia boxing a cada
+  `<`. Medianas na mesma máquina, antes e depois: laço 600 → 407 ms, fib
+  405 → 303 ms, closures 387 → 283 ms (a variação entre execuções é alta).
+  Os casos mistos continuam indo para os operadores antigos, com os mesmos
+  erros.
 - Próximo na velocidade: superinstruções para os padrões do laço
-  (`LOAD_VARIABLE` + `LOAD_DATA` + operação) e caminhos rápidos para inteiros.
+  (`LOAD_VARIABLE` + `LOAD_DATA` + operação).

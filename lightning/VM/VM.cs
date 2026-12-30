@@ -432,6 +432,16 @@ namespace lightningVM
             return modules[LoadedModules[p_moduleName]];
         }
 
+        // Same result as p_a.Equals(p_b), without boxing when both sides are
+        // numbers or bools of the same type.
+        static bool FastEquals(Unit p_a, Unit p_b)
+        {
+            if (p_a.IsInteger && p_b.IsInteger) return p_a.integerValue == p_b.integerValue;
+            if (p_a.IsFloat && p_b.IsFloat) return p_a.floatValue == p_b.floatValue;
+            if (p_a.IsBoolean && p_b.IsBoolean) return p_a.boolValue == p_b.boolValue;
+            return p_a.Equals(p_b);
+        }
+
         Operand CalculateEnvShift(Operand p_nShift)
         {
             return (Operand)(variables.Env - p_nShift);
@@ -994,7 +1004,13 @@ namespace lightningVM
                         {
                             IP++;
                             Unit opB = stack.Pop();
-                            stack.Push(stack.Pop() + opB);
+                            Unit opA = stack.Pop();
+                            if (opA.IsInteger && opB.IsInteger)
+                                stack.Push(new Unit(opA.integerValue + opB.integerValue));
+                            else if (opA.IsFloat && opB.IsFloat)
+                                stack.Push(new Unit(opA.floatValue + opB.floatValue));
+                            else
+                                stack.Push(opA + opB);
 
                             break;
                         }
@@ -1010,13 +1026,28 @@ namespace lightningVM
                         {
                             IP++;
                             Unit opB = stack.Pop();
-                            stack.Push(stack.Pop() - opB);
+                            Unit opA = stack.Pop();
+                            if (opA.IsInteger && opB.IsInteger)
+                                stack.Push(new Unit(opA.integerValue - opB.integerValue));
+                            else if (opA.IsFloat && opB.IsFloat)
+                                stack.Push(new Unit(opA.floatValue - opB.floatValue));
+                            else
+                                stack.Push(opA - opB);
                             break;
                         }
                     case OpCode.MULTIPLY:
-                        IP++;
-                        stack.Push(stack.Pop() * stack.Pop());
-                        break;
+                        {
+                            IP++;
+                            Unit opB = stack.Pop();
+                            Unit opA = stack.Pop();
+                            if (opA.IsInteger && opB.IsInteger)
+                                stack.Push(new Unit(opA.integerValue * opB.integerValue));
+                            else if (opA.IsFloat && opB.IsFloat)
+                                stack.Push(new Unit(opA.floatValue * opB.floatValue));
+                            else
+                                stack.Push(opB * opA);
+                            break;
+                        }
                     case OpCode.DIVIDE:
                         {
                             IP++;
@@ -1029,19 +1060,32 @@ namespace lightningVM
                         stack.Push(-stack.Pop());
                         break;
                     case OpCode.EQUALS:
-                        IP++;
-                        stack.Push(new Unit(stack.Pop().Equals(stack.Pop())));
-                        break;
+                        {
+                            IP++;
+                            Unit rhs = stack.Pop();
+                            Unit lhs = stack.Pop();
+                            stack.Push(new Unit(FastEquals(rhs, lhs)));
+                            break;
+                        }
                     case OpCode.NOT_EQUALS:
-                        IP++;
-                        stack.Push(new Unit(!stack.Pop().Equals(stack.Pop())));
-                        break;
+                        {
+                            IP++;
+                            Unit rhs = stack.Pop();
+                            Unit lhs = stack.Pop();
+                            stack.Push(new Unit(!FastEquals(rhs, lhs)));
+                            break;
+                        }
                     case OpCode.GREATER_EQUALS:
                         {
                             IP++;
                             Unit rhs = stack.Pop();
                             Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) >= 0));
+                            if (lhs.IsInteger && rhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue >= rhs.integerValue));
+                            else if (lhs.IsFloat && rhs.IsFloat)
+                                stack.Push(new Unit(lhs.floatValue >= rhs.floatValue));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(rhs) >= 0));
                         }
                         break;
                     case OpCode.LESS_EQUALS:
@@ -1049,7 +1093,12 @@ namespace lightningVM
                             IP++;
                             Unit rhs = stack.Pop();
                             Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) <= 0));
+                            if (lhs.IsInteger && rhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue <= rhs.integerValue));
+                            else if (lhs.IsFloat && rhs.IsFloat)
+                                stack.Push(new Unit(lhs.floatValue <= rhs.floatValue));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(rhs) <= 0));
                         }
                         break;
                     case OpCode.GREATER:
@@ -1057,7 +1106,12 @@ namespace lightningVM
                             IP++;
                             Unit rhs = stack.Pop();
                             Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) > 0));
+                            if (lhs.IsInteger && rhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue > rhs.integerValue));
+                            else if (lhs.IsFloat && rhs.IsFloat)
+                                stack.Push(new Unit(lhs.floatValue > rhs.floatValue));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(rhs) > 0));
                         }
                         break;
                     case OpCode.LESS:
@@ -1065,7 +1119,12 @@ namespace lightningVM
                             IP++;
                             Unit rhs = stack.Pop();
                             Unit lhs = stack.Pop();
-                            stack.Push(new Unit(lhs.CompareTo(rhs) < 0));
+                            if (lhs.IsInteger && rhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue < rhs.integerValue));
+                            else if (lhs.IsFloat && rhs.IsFloat)
+                                stack.Push(new Unit(lhs.floatValue < rhs.floatValue));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(rhs) < 0));
                         }
                         break;
                     case OpCode.NOT:
