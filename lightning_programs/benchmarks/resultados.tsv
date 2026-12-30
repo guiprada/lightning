@@ -17,3 +17,9 @@ data	branch	commit	benchmark	melhor_ms	mediana_ms
 2026-12-30 17:50	main-claude	bfbef98	metodos	375	443
 2026-12-30 17:50	main-claude	bfbef98	strings	131	161
 2026-12-30 17:50	main-claude	bfbef98	tabelas	405	447
+2026-12-30 21:22	main-claude	3963717	closures	302	350
+2026-12-30 21:22	main-claude	3963717	fib	267	269
+2026-12-30 21:22	main-claude	3963717	laco	417	426
+2026-12-30 21:22	main-claude	3963717	metodos	368	373
+2026-12-30 21:22	main-claude	3963717	strings	120	122
+2026-12-30 21:22	main-claude	3963717	tabelas	361	365

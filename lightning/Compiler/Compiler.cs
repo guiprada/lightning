@@ -233,8 +233,61 @@ namespace lightningCompiler
 			Add(OpCode.EXIT, position_data);
 		}
 
+		// `x op k` with k an integer literal in 0..65535 becomes one
+		// superinstruction that carries k in opA.
+		static bool ImmediateOpCode(BinaryNode p_node, out OpCode p_opcode, out Operand p_value)
+		{
+			p_opcode = OpCode.EXIT;
+			p_value = 0;
+			if (p_node.Right is not LiteralNode literal || literal.ValueType != typeof(Integer))
+				return false;
+			Integer value = (Integer)literal.Value;
+			if (value < 0 || value > Operand.MaxValue)
+				return false;
+			p_value = (Operand)value;
+			switch (p_node.Op)
+			{
+				case OperatorType.ADDITION:
+					p_opcode = OpCode.ADD_IMMEDIATE;
+					return true;
+				case OperatorType.SUBTRACTION:
+					p_opcode = OpCode.SUBTRACT_IMMEDIATE;
+					return true;
+				case OperatorType.MULTIPLICATION:
+					p_opcode = OpCode.MULTIPLY_IMMEDIATE;
+					return true;
+				case OperatorType.LESS:
+					p_opcode = OpCode.LESS_IMMEDIATE;
+					return true;
+				case OperatorType.LESS_EQUAL:
+					p_opcode = OpCode.LESS_EQUALS_IMMEDIATE;
+					return true;
+				case OperatorType.GREATER:
+					p_opcode = OpCode.GREATER_IMMEDIATE;
+					return true;
+				case OperatorType.GREATER_EQUAL:
+					p_opcode = OpCode.GREATER_EQUALS_IMMEDIATE;
+					return true;
+				case OperatorType.EQUAL:
+					p_opcode = OpCode.EQUALS_IMMEDIATE;
+					return true;
+				case OperatorType.NOT_EQUAL:
+					p_opcode = OpCode.NOT_EQUALS_IMMEDIATE;
+					return true;
+				default:
+					return false;
+			}
+		}
+
 		private void ChunkBinary(BinaryNode p_node)
 		{
+			if (ImmediateOpCode(p_node, out OpCode immediate_opcode, out Operand immediate_value))
+			{
+				ChunkIt(p_node.Left);
+				Add(immediate_opcode, immediate_value, p_node.PositionData);
+				return;
+			}
+
 			ChunkIt(p_node.Left);
 			ChunkIt(p_node.Right);
 

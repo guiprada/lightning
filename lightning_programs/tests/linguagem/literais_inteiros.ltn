@@ -1,0 +1,36 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+{
+	// Operações com um inteiro literal pequeno viram uma instrução só;
+	// o resultado tem que ser o mesmo de antes.
+	var n = 10
+	assert(n + 1, 11, "Failed n + 1.")
+	assert(n - 1, 9, "Failed n - 1.")
+	assert(n - 20, -10, "Failed n - 20 below zero.")
+	assert(n * 3, 30, "Failed n * 3.")
+	assert(n < 2, false, "Failed n < 2.")
+	assert(n <= 10, true, "Failed n <= 10.")
+	assert(n > 9, true, "Failed n > 9.")
+	assert(n >= 11, false, "Failed n >= 11.")
+	assert(n == 10, true, "Failed n == 10.")
+	assert(n != 10, false, "Failed n != 10.")
+
+	// Limites: 65535 cabe na instrução, 65536 não; os dois dão o mesmo resultado.
+	assert(n + 65535, 65545, "Failed n + 65535.")
+	assert(n + 65536, 65546, "Failed n + 65536.")
+	assert(0 < 65535, true, "Failed 0 < 65535.")
+
+	// Tipos misturados continuam dando erro, como antes.
+	var f = 1.5
+	var soma = try(\{ var r = f + 1 }, [])
+	assert(soma:get_error():contains("Operation not supported!"), true, "Failed float + int literal should fail.")
+	var compara = try(\{ var r = f < 2 }, [])
+	assert(compara:get_error():contains("Could not compare!"), true, "Failed float < int literal should fail.")
+	var igual = try(\{ var r = f == 1 }, [])
+	assert(igual:get_error():contains("Could not compare!"), true, "Failed float == int literal should fail.")
+	var s = "a"
+	var texto = try(\{ var r = s + 1 }, [])
+	assert(texto:get_error():contains("Operation not supported!"), true, "Failed string + int literal should fail.")
+}
+return assert_counter.get_error_counter()

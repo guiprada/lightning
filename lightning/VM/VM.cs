@@ -1000,6 +1000,90 @@ namespace lightningVM
                         instructions.PushRET((Operand)(instruction.opA + IP));
                         IP++;
                         break;
+                    case OpCode.ADD_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit opA = stack.Pop();
+                            if (opA.IsInteger)
+                                stack.Push(new Unit(opA.integerValue + instruction.opA));
+                            else
+                                stack.Push(opA + new Unit((Integer)instruction.opA));
+                            break;
+                        }
+                    case OpCode.SUBTRACT_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit opA = stack.Pop();
+                            if (opA.IsInteger)
+                                stack.Push(new Unit(opA.integerValue - instruction.opA));
+                            else
+                                stack.Push(opA - new Unit((Integer)instruction.opA));
+                            break;
+                        }
+                    case OpCode.MULTIPLY_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit opA = stack.Pop();
+                            if (opA.IsInteger)
+                                stack.Push(new Unit(opA.integerValue * instruction.opA));
+                            else
+                                stack.Push(new Unit((Integer)instruction.opA) * opA);
+                            break;
+                        }
+                    case OpCode.LESS_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit lhs = stack.Pop();
+                            if (lhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue < instruction.opA));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(new Unit((Integer)instruction.opA)) < 0));
+                            break;
+                        }
+                    case OpCode.LESS_EQUALS_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit lhs = stack.Pop();
+                            if (lhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue <= instruction.opA));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(new Unit((Integer)instruction.opA)) <= 0));
+                            break;
+                        }
+                    case OpCode.GREATER_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit lhs = stack.Pop();
+                            if (lhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue > instruction.opA));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(new Unit((Integer)instruction.opA)) > 0));
+                            break;
+                        }
+                    case OpCode.GREATER_EQUALS_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit lhs = stack.Pop();
+                            if (lhs.IsInteger)
+                                stack.Push(new Unit(lhs.integerValue >= instruction.opA));
+                            else
+                                stack.Push(new Unit(lhs.CompareTo(new Unit((Integer)instruction.opA)) >= 0));
+                            break;
+                        }
+                    case OpCode.EQUALS_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit lhs = stack.Pop();
+                            stack.Push(new Unit(lhs.IsInteger ? lhs.integerValue == instruction.opA : FastEquals(new Unit((Integer)instruction.opA), lhs)));
+                            break;
+                        }
+                    case OpCode.NOT_EQUALS_IMMEDIATE:
+                        {
+                            IP++;
+                            Unit lhs = stack.Pop();
+                            stack.Push(new Unit(lhs.IsInteger ? lhs.integerValue != instruction.opA : !FastEquals(new Unit((Integer)instruction.opA), lhs)));
+                            break;
+                        }
                     case OpCode.ADD:
                         {
                             IP++;

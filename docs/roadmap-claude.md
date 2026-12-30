@@ -181,5 +181,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   (`IntrinsicUnit.LocksTarget`). Com 8 tarefas fazendo `push` na mesma lista, o
   código antigo perdia itens em toda execução. Teste novo:
   `concorrencia/metodos_paralelos.ltn`.
-- Próximo na velocidade: superinstruções para os padrões do laço
-  (`LOAD_VARIABLE` + `LOAD_DATA` + operação).
+- 30/12: primeiras superinstruções. `x + k`, `x - k`, `x * k` e as seis
+  comparações com um inteiro literal entre 0 e 65535 viram uma instrução só,
+  com `k` no operando (`ADD_IMMEDIATE` etc.), sem `LOAD_DATA`. Como não guardam
+  endereço de dado, a relocação de módulos não precisa mexer nelas. fib ficou
+  cerca de 9% mais rápido; os outros benchmarks não mudaram de forma
+  mensurável. Teste novo: `linguagem/literais_inteiros.ltn`, que dá o mesmo
+  resultado antes e depois, inclusive nos erros de tipos misturados.
+- Próximo: Fase 4, o formato `.ltnc` e o IR. Na velocidade, o que ainda pesa é
+  o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as
+  chamadas de função.

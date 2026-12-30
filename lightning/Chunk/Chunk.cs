@@ -117,6 +117,15 @@ namespace lightningChunk
 
                 // 1 op
                 case OpCode.LOAD_DATA:
+                case OpCode.ADD_IMMEDIATE:
+                case OpCode.SUBTRACT_IMMEDIATE:
+                case OpCode.MULTIPLY_IMMEDIATE:
+                case OpCode.LESS_IMMEDIATE:
+                case OpCode.LESS_EQUALS_IMMEDIATE:
+                case OpCode.GREATER_IMMEDIATE:
+                case OpCode.GREATER_EQUALS_IMMEDIATE:
+                case OpCode.EQUALS_IMMEDIATE:
+                case OpCode.NOT_EQUALS_IMMEDIATE:
                 case OpCode.LOAD_GLOBAL:
                 case OpCode.LOAD_UPVALUE:
                 case OpCode.LOAD_INTRINSIC:
@@ -209,7 +218,20 @@ namespace lightningChunk
         CLOSE_CLOSURE,
         CLOSE_FUNCTION,
 
-        EXIT// EXIT ;)
+        EXIT,// EXIT ;)
+        // Superinstructions: an operation with a small integer literal
+        // (0..65535) carried in opA, so `i + 1` or `n < 2` is one instruction
+        // instead of LOAD_DATA + operation. They hold no data address, so module
+        // relocation does not touch them.
+        ADD_IMMEDIATE,
+        SUBTRACT_IMMEDIATE,
+        MULTIPLY_IMMEDIATE,
+        LESS_IMMEDIATE,
+        LESS_EQUALS_IMMEDIATE,
+        GREATER_IMMEDIATE,
+        GREATER_EQUALS_IMMEDIATE,
+        EQUALS_IMMEDIATE,
+        NOT_EQUALS_IMMEDIATE
     }
 
     public class Chunk
