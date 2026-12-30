@@ -1,0 +1,3 @@
+// espera: Parsing Error! (module tests.apoio.modulo_quebrado)
+// O erro de um módulo diz qual módulo falhou e por quê.
+require("tests/apoio/modulo_quebrado.ltn")

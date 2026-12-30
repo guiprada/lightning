@@ -86,7 +86,7 @@ namespace lightningPrelude
                 List<Token> tokens = scanner.Tokens;
                 if(scanner.HasScanned == false){
                     Logger.LogLine("Scanning Error on eval: " + eval_name, Defaults.Config.VMLogFile);
-                    throw Exceptions.scanner_error;
+                    throw Exceptions.Detailed(Exceptions.scanner_error, "eval " + eval_name, scanner.Errors);
                 }
 
                 Parser parser = new Parser(tokens, eval_name);
@@ -94,14 +94,14 @@ namespace lightningPrelude
                 Node program = parser.ParsedTree;
                 if(parser.HasParsed == false){
                         Logger.LogLine("Parsing Error on eval: " + eval_name, Defaults.Config.VMLogFile);
-                        throw Exceptions.parser_error;
+                        throw Exceptions.Detailed(Exceptions.parser_error, "eval " + eval_name, parser.Errors);
                 }
 
                 Compiler chunker = new Compiler(program, eval_name, p_vm.Prelude);
                 Chunk chunk = chunker.Chunk;
                 if (chunker.HasChunked == false){
                     Logger.LogLine("Code Generation Error on eval: " + eval_name, Defaults.Config.VMLogFile);
-                    throw Exceptions.compiler_error;
+                    throw Exceptions.Detailed(Exceptions.compiler_error, "eval " + eval_name, chunker.Errors);
                 }
                 else
                 {
@@ -147,21 +147,21 @@ namespace lightningPrelude
                     List<Token> tokens = scanner.Tokens;
                     if(scanner.HasScanned == false){
                         Logger.LogLine("Scanning Error on module: " + name, Defaults.Config.VMLogFile);
-                        throw Exceptions.scanner_error;
+                        throw Exceptions.Detailed(Exceptions.scanner_error, "module " + name, scanner.Errors);
                     }
 
                     Parser parser = new Parser(tokens, name);
                     Node program = parser.ParsedTree;
                     if(parser.HasParsed == false){
                         Logger.LogLine("Parsing Error on module: " + name, Defaults.Config.VMLogFile);
-                        throw Exceptions.parser_error;
+                        throw Exceptions.Detailed(Exceptions.parser_error, "module " + name, parser.Errors);
                     }
 
                     Compiler chunker = new Compiler(program, name, p_vm.Prelude);
                     Chunk chunk = chunker.Chunk;
                     if (chunker.HasChunked == false){
                         Logger.LogLine("Code Generation Error on module: " + name, Defaults.Config.VMLogFile);
-                        throw Exceptions.compiler_error;
+                        throw Exceptions.Detailed(Exceptions.compiler_error, "module " + name, chunker.Errors);
                     }
                     else
                     {

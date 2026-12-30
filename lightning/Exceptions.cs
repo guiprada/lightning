@@ -4,6 +4,22 @@ namespace lightningExceptions
 {
 	class Exceptions
 	{
+		// A fresh exception that keeps the base message (so checks like
+		// contains("Parsing Error!") still work) and adds where it happened and
+		// the first errors the scanner, parser or compiler collected.
+		public static Exception Detailed(Exception p_base, string p_where, System.Collections.Generic.List<string> p_errors)
+		{
+			string details = "";
+			if (p_errors != null && p_errors.Count > 0)
+			{
+				int shown = System.Math.Min(p_errors.Count, 3);
+				details = ": " + string.Join(" | ", p_errors.GetRange(0, shown));
+				if (p_errors.Count > shown)
+					details += " | (+" + (p_errors.Count - shown) + " more)";
+			}
+			return new Exception(p_base.Message + " (" + p_where + ")" + details);
+		}
+
 		public static Exception empty_stack = new Exception("Stack is empty");
 		public static Exception io_error = new Exception("IO Error!");
 		public static Exception compiler_error = new Exception("Compilation Error!");

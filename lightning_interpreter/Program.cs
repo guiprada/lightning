@@ -47,12 +47,20 @@ namespace interpreter
             }
         }
 
+        static void PrintErrors(List<string> p_errors)
+        {
+            if (p_errors == null) return;
+            foreach (string error in p_errors)
+                Console.WriteLine("  - " + error);
+        }
+
         static int Run(string input, string name)
         {
             Scanner scanner = new Scanner(input, name);
             List<Token> tokens = scanner.Tokens;
             if (scanner.HasScanned == false) {
                 Console.WriteLine("Scanner Error!");
+                PrintErrors(scanner.Errors);
                 return 1;
             }
 
@@ -60,6 +68,7 @@ namespace interpreter
             Node program = parser.ParsedTree;
             if (parser.HasParsed == false) {
                 Console.WriteLine("Parser Error!");
+                PrintErrors(parser.Errors);
                 return 1;
             }
 
@@ -94,6 +103,7 @@ namespace interpreter
             else
             {
                 Console.WriteLine("Compiler Error!");
+                PrintErrors(chunker.Errors);
                 return 1;
             }
             return 0;

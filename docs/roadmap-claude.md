@@ -128,4 +128,9 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   (`UnitKeyComparer`). Antes, `t[-1]` ao lado de `t[false]` lançava "Could not
   compare!". O `==` continua estrito entre tipos, como no `main`. Teste novo:
   `tabelas/chaves_de_tipos.ltn`.
-- Próximo: mensagens de erro do parser, que hoje dizem só "Parser Error!".
+- 30/12: erros de scanner, parser e compilador agora mostram a mensagem e a
+  posição. O interpretador lista cada erro; `require` e `eval` dizem qual
+  módulo falhou e as primeiras mensagens (o texto antigo, como "Parsing Error!",
+  continua no começo). Teste novo: `erros/08_modulo_com_erro.ltn`.
+- Próximo: `TableUnit.Set` com índice enorme, `TableUnit.Get` engolindo erros,
+  `StringSlice`, `tasks()` e o lock do `SET`.
