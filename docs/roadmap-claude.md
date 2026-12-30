@@ -116,3 +116,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
 - 30/12: o teste do PR #11 esperava `false or inc()` == `false`, mas `inc()`
   devolve `true`. O short-circuit do PR #10 está certo; corrigi o teste. Suíte:
   0 erros.
+- 30/12: Fase 1 feita na primeira versão. Testes em 6 pastas por assunto,
+  `apoio/` para módulos auxiliares, `erros/` com 7 testes que devem falhar,
+  executor `lightning_test_runner` (`./run_tests.sh` ou `run_tests.bat`), o
+  interpretador sai com 1 quando o programa falha, e CI no GitHub Actions.
+  Resultado: 40 de 40 passando. Rodando cada arquivo sozinho, o `main` falha
+  em `up_value` e `compound_calls` (índice fora do intervalo); com os PRs de
+  upvalue (#4, #5, #16, #17) os dois passam.
+- Próximo: Fase 2, começando pela igualdade (`-1 == false` lança "Could not
+  compare!" em vez de dar `false`) e pelas mensagens de erro do parser, que hoje
+  dizem só "Parser Error!".
