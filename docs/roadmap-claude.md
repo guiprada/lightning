@@ -158,7 +158,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   `--benchmarks` no executor, `--salvar` guarda em `resultados.tsv`. O build do
   `main` erra o resultado do benchmark de closures (2000 contadores criados em
   laço), o que bate com o bug de upvalue que os PRs #4/#5/#16/#17 corrigem.
-- Próximo na velocidade: locks por posição para globais e upvalues (hoje todo
-  valor numérico divide o mesmo objeto de lock, `TypeUnit.Float` etc.), depois
-  superinstruções para os padrões do laço (`LOAD_VARIABLE` + `LOAD_DATA` +
-  operação).
+- 30/12: globais em tarefas paralelas usam um lock por posição
+  (`Memory.LockAt`), compartilhado pelas VMs paralelas. Antes o lock era o
+  próprio valor: todos os números dividiam o mesmo lock (`TypeUnit.Integer`
+  etc.), e quando a global guardava um valor de heap que outra tarefa trocava, as
+  duas seguravam locks diferentes para a mesma global. Upvalues já travavam o
+  próprio `UpValueUnit`. Teste novo: `concorrencia/globais_paralelas.ltn` (ele
+  também passava antes, porque números dividiam um lock só; ele protege contra
+  regressão).
+- Próximo na velocidade: superinstruções para os padrões do laço
+  (`LOAD_VARIABLE` + `LOAD_DATA` + operação) e caminhos rápidos para inteiros.

@@ -1,0 +1,23 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+// Cada global tem o seu próprio lock: duas globais atualizadas ao mesmo tempo
+// por várias tarefas não perdem nenhuma soma.
+var inteiros = 0
+var fracoes = 0.0
+{
+	function soma(n)
+	{
+		for (var i = 0; i < n; i++)
+		{
+			inteiros += 1
+			fracoes += 0.5
+		}
+	}
+	var r = tasks(8, soma, 5000)
+	for (var t = 0; t < 8; t++)
+		assert(r[t]:is_error(), false, "Failed parallel globals task " .. t .. ".")
+	assert(inteiros, 40000, "Failed parallel integer global.")
+	assert(fracoes, 20000.0, "Failed parallel float global.")
+}
+return assert_counter.get_error_counter()

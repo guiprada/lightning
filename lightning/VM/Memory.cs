@@ -8,6 +8,7 @@ namespace lightningVM
     {
         List<T> values;
         List<int> markers;
+        object[] slotLocks = new object[0];
 
         public int Env
         {
@@ -57,6 +58,32 @@ namespace lightningVM
         {
             values.Clear();
             markers.Clear();
+        }
+
+        // One lock object per slot, shared by every VM that shares this memory.
+        // Locking the value itself (as before) made every number share one lock
+        // (TypeUnit.Float, TypeUnit.Integer...) and, for heap values, let two
+        // threads hold different locks for the same slot once one had replaced
+        // the value.
+        public object LockAt(int p_index)
+        {
+            object[] locks = Volatile.Read(ref slotLocks);
+            if (p_index < locks.Length)
+                return locks[p_index];
+            lock (this)
+            {
+                locks = slotLocks;
+                if (p_index >= locks.Length)
+                {
+                    object[] grown = new object[System.Math.Max(p_index + 1, values.Count)];
+                    System.Array.Copy(locks, grown, locks.Length);
+                    for (int i = locks.Length; i < grown.Length; i++)
+                        grown[i] = new object();
+                    Volatile.Write(ref slotLocks, grown);
+                    locks = grown;
+                }
+                return locks[p_index];
+            }
         }
 
         public T Get(int p_index)

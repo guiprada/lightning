@@ -525,7 +525,7 @@ namespace lightningVM
                     case OpCode.LOAD_GLOBAL:
                         IP++;
                         if (parallelVM == true)
-                            lock (globals.Get(instruction.opA).heapUnitValue) // needed because global may be loaded from parallel functions
+                            lock (globals.LockAt(instruction.opA)) // needed because global may be loaded from parallel functions
                                 stack.Push(globals.Get(instruction.opA));
                         else
                             stack.Push(globals.Get(instruction.opA));
@@ -700,32 +700,32 @@ namespace lightningVM
                                 switch (op)
                                 {
                                     case ASSIGN:
-                                        lock (globals.Get(address).heapUnitValue)
+                                        lock (globals.LockAt(address))
                                             globals.Set(new_value, address);
                                         break;
                                     case ADDITION_ASSIGN:
-                                        lock (globals.Get(address).heapUnitValue)
+                                        lock (globals.LockAt(address))
                                         {
                                             Unit result = globals.Get(address) + new_value;
                                             globals.Set(result, address);
                                         }
                                         break;
                                     case SUBTRACTION_ASSIGN:
-                                        lock (globals.Get(address).heapUnitValue)
+                                        lock (globals.LockAt(address))
                                         {
                                             Unit result = globals.Get(address) - new_value;
                                             globals.Set(result, address);
                                         }
                                         break;
                                     case MULTIPLICATION_ASSIGN:
-                                        lock (globals.Get(address).heapUnitValue)
+                                        lock (globals.LockAt(address))
                                         {
                                             Unit result = globals.Get(address) * new_value;
                                             globals.Set(result, address);
                                         }
                                         break;
                                     case DIVISION_ASSIGN:
-                                        lock (globals.Get(address).heapUnitValue)
+                                        lock (globals.LockAt(address))
                                         {
                                             Unit result = globals.Get(address) / new_value;
                                             globals.Set(result, address);
