@@ -144,4 +144,12 @@ Base comum para o compilador onboard, para o JIT e para os backends.
 - 30/12: `tasks(n, f, arg)` devolve uma lista com um Result por tarefa, na
   ordem (antes devolvia sempre `true`, mesmo com todas as tarefas falhando). Uma
   tarefa que falha não derruba as outras. Teste novo: `concorrencia/tasks.ltn`.
-- Próximo: o lock do `SET`.
+- 30/12: locks. Em tarefas paralelas, a atribuição simples `t[k] = v` era a
+  única escrita sem lock; com 8 tarefas escrevendo na mesma tabela, o código
+  antigo corrompia a lista ou o mapa em toda execução. Agora `SET` e `GET` travam
+  a tabela quando a VM é paralela (a VM principal não paga nada). `GET` e `SET`
+  também deixaram de alocar um `Unit[]` a cada acesso. Teste novo:
+  `concorrencia/escrita_paralela.ltn`.
+- Ainda inseguro: métodos que mudam a tabela (`push`, `pop`, `map`...)
+  chamados de tarefas paralelas não usam lock.
+- Próximo: Fase 3, começando por benchmarks.

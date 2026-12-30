@@ -835,14 +835,22 @@ namespace lightningVM
                             IP++;
                             Operand indexes_counter = instruction.opA;
 
-                            Unit[] indexes = new Unit[indexes_counter];
+                            // Stack: value, index_0 ... index_n-1 (top). Read them in
+                            // place instead of copying the indexes to a new array.
+                            Unit value = stack.Peek(indexes_counter);
                             for (int i = indexes_counter - 1; i >= 0; i--)
-                                indexes[i] = stack.Pop();
-
-                            Unit value = stack.Pop();
-                            // All indexes use Get - zero-alloc, returns Unit directly
-                            foreach (Unit v in indexes)
-                                value = value.heapUnitValue.Get(v);
+                            {
+                                Unit index = stack.Peek(i);
+                                if (parallelVM)
+                                {
+                                    // a parallel task may be writing to the same table
+                                    lock (value.heapUnitValue)
+                                        value = value.heapUnitValue.Get(index);
+                                }
+                                else
+                                    value = value.heapUnitValue.Get(index);
+                            }
+                            stack.top -= indexes_counter + 1;
                             stack.Push(value);
                             break;
                         }
@@ -853,20 +861,34 @@ namespace lightningVM
                             Operand indexes_counter = instruction.opA;
                             Operand op = instruction.opB;
 
-                            Unit[] indexes = new Unit[indexes_counter];
-                            for (int i = indexes_counter - 1; i >= 0; i--)
-                                indexes[i] = stack.Pop();
-
-                            Unit this_table = stack.Pop();
-
-                            for (int i = 0; i < indexes_counter - 1; i++)
-                                this_table = this_table.heapUnitValue.Get(indexes[i]);
+                            // Stack: new_value, table, index_0 ... index_n-1 (top).
+                            // The new value stays on the stack as the expression result.
+                            Unit this_table = stack.Peek(indexes_counter);
+                            for (int i = indexes_counter - 1; i > 0; i--)
+                            {
+                                Unit step = stack.Peek(i);
+                                if (parallelVM)
+                                {
+                                    lock (this_table.heapUnitValue)
+                                        this_table = this_table.heapUnitValue.Get(step);
+                                }
+                                else
+                                    this_table = this_table.heapUnitValue.Get(step);
+                            }
+                            Unit index = stack.Peek(0);
+                            stack.top -= indexes_counter + 1;
                             Unit new_value = stack.Peek();
-                            Unit index = indexes[indexes_counter - 1];
-                            UnitType index_type = indexes[indexes_counter - 1].UnitType;
                             if (op == ASSIGN)
                             {
-                                this_table.heapUnitValue.Set(index, new_value);
+                                if (parallelVM)
+                                {
+                                    // plain assignment was the one write without a lock;
+                                    // List and Dictionary break under concurrent writes
+                                    lock (this_table.heapUnitValue)
+                                        this_table.heapUnitValue.Set(index, new_value);
+                                }
+                                else
+                                    this_table.heapUnitValue.Set(index, new_value);
                             }
                             else if (parallelVM == true)
                             {

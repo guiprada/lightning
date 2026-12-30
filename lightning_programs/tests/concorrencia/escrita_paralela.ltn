@@ -1,0 +1,27 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+// Tabela compartilhada por várias tarefas que escrevem ao mesmo tempo.
+var compartilhada = Table()
+var mapa = Table()
+{
+	function escreve(n)
+	{
+		for (var i = 0; i < n; i++)
+		{
+			compartilhada[i] = i
+			mapa["chave" .. i] = i
+		}
+	}
+	var resultados = tasks(8, escreve, 2000)
+	for (var t = 0; t < 8; t++)
+		assert(resultados[t]:is_error(), false, "Failed parallel write task " .. t .. ".")
+	assert(compartilhada:size(), 2000, "Failed parallel list writes: wrong size.")
+	assert(mapa:size(), 2000, "Failed parallel map writes: wrong size.")
+	var certos = 0
+	for (var i = 0; i < 2000; i++)
+		if (compartilhada[i] == i)
+			certos++
+	assert(certos, 2000, "Failed parallel list writes: wrong values.")
+}
+return assert_counter.get_error_counter()

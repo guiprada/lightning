@@ -144,6 +144,9 @@ errors += require("tests/tabelas/indices_grandes.ltn")
 write_line("Tasks tests ...")
 errors += require("tests/concorrencia/tasks.ltn")
 
+write_line("Parallel write tests ...")
+errors += require("tests/concorrencia/escrita_paralela.ltn")
+
 machine.trim()
 if (errors == 0){
     write_line("No errors found! :)")
