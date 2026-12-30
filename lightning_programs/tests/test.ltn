@@ -37,103 +37,103 @@ var clear_errors = assert_counter.reset_error_counter
 var errors = 0
 
 write_line("Anonymous Call tests ...")
-errors += require("tests/anonymous_call.ltn")
+errors += require("tests/linguagem/anonymous_call.ltn")
 
 write_line("Assert tests ...")
-errors += require("tests/assert.ltn")
+errors += require("tests/runtime/assert.ltn")
 
 write_line("Assign Op tests ...")
-errors += require("tests/assign_op.ltn")
+errors += require("tests/linguagem/assign_op.ltn")
 
 write_line("Boolean tests ...")
-errors += require("tests/boolean.ltn")
+errors += require("tests/tipos/boolean.ltn")
 
 write_line("Char tests ...")
-errors += require("tests/char.ltn")
+errors += require("tests/tipos/char.ltn")
 
 write_line("Closure tests ...")
-errors += require("tests/closures.ltn")
+errors += require("tests/linguagem/closures.ltn")
 
 write_line("Compound Call tests ...")
-errors += require("tests/compound_calls.ltn")
+errors += require("tests/linguagem/compound_calls.ltn")
 
 write_line("Equality tests ...")
-errors += require("tests/equality.ltn")
+errors += require("tests/tipos/equality.ltn")
 
 write_line("Eval tests ...")
-errors += require("tests/eval.ltn")
+errors += require("tests/runtime/eval.ltn")
 
 write_line("IIFE tests ...")
-errors += require("tests/iife.ltn")
+errors += require("tests/linguagem/iife.ltn")
 
 write_line("Integer tests ...")
-errors += require("tests/integers.ltn")
+errors += require("tests/tipos/integers.ltn")
 
 write_line("Iterator tests ...")
-errors += require("tests/iterators.ltn")
+errors += require("tests/tabelas/iterators.ltn")
 
 write_line("Lambda tests ...")
-errors += require("tests/lambdas.ltn")
+errors += require("tests/linguagem/lambdas.ltn")
 
 write_line("Lock tests ...")
-errors += require("tests/lock.ltn")
+errors += require("tests/concorrencia/lock.ltn")
 
 write_line("Map tests ...")
-errors += require("tests/map.ltn")
+errors += require("tests/tabelas/map.ltn")
 
 write_line("Math tests ...")
-errors += require("tests/math.ltn")
+errors += require("tests/tipos/math.ltn")
 
 write_line("Methods tests ...")
-errors += require("tests/methods.ltn")
+errors += require("tests/linguagem/methods.ltn")
 
 write_line("Numbers tests ...")
-errors += require("tests/numbers.ltn")
+errors += require("tests/tipos/numbers.ltn")
 
 write_line("Nuples tests ...")
-errors += require("tests/nuples.ltn")
+errors += require("tests/tipos/nuples.ltn")
 
 write_line("Option tests ...")
-errors += require("tests/option.ltn")
+errors += require("tests/tipos/option.ltn")
 
 write_line("Pmap tests ...")
-errors += require("tests/pmap.ltn")
+errors += require("tests/concorrencia/pmap.ltn")
 
 write_line("Reduce tests ...")
-errors += require("tests/reduce.ltn")
+errors += require("tests/funcional/reduce.ltn")
 
 write_line("Result ...")
-errors += require("tests/result.ltn")
+errors += require("tests/tipos/result.ltn")
 
 write_line("Rmap tests ...")
-errors += require("tests/rmap.ltn")
+errors += require("tests/funcional/rmap.ltn")
 
 write_line("Roslyn tests ...")
-errors += require("tests/roslyn.ltn")
+errors += require("tests/runtime/roslyn.ltn")
 
 write_line("Scoping tests ...")
-errors += require("tests/scoping.ltn")
+errors += require("tests/linguagem/scoping.ltn")
 
 write_line("Strings tests ...")
-errors += require("tests/strings.ltn")
+errors += require("tests/tipos/strings.ltn")
 
 write_line("Super Table tests ...")
-errors += require("tests/super_table.ltn")
+errors += require("tests/tabelas/super_table.ltn")
 
 write_line("Table tests ...")
-errors += require("tests/table.ltn")
+errors += require("tests/tabelas/table.ltn")
 
 write_line("Transient tests ...")
-errors += require("tests/transient.ltn")
+errors += require("tests/runtime/transient.ltn")
 
 write_line("Try tests ...")
-errors += require("tests/try.ltn")
+errors += require("tests/runtime/try.ltn")
 
 write_line("Up value tests ...")
-errors += require("tests/up_value.ltn")
+errors += require("tests/linguagem/up_value.ltn")
 
 write_line("VM management tests ...")
-errors += require("tests/vm_management.ltn")
+errors += require("tests/runtime/vm_management.ltn")
 
 machine.trim()
 if (errors == 0){

@@ -218,7 +218,7 @@ var assert_not = assert_counter.assert_not
 	// This would crash FindFunction before the null guard was added.
 	// The proper fix was to add iterateMaps and iterataElements too TableUnit() and they properly handle
 	// null Maps and Elements
-	var list_mod = require("tests/table_test_require_list_module.ltn")
+	var list_mod = require("tests/apoio/lista_modulo.ltn")
 	assert(list_mod:size_elem(), 3, "Failed require list module test 1.")
 	assert(list_mod[0], 1, "Failed require list module test 2.")
 }
