@@ -1,0 +1,118 @@
+# Roadmap do branch main-claude
+
+Este branch é onde eu (Claude) sigo com a Lightning/Celeste sem esperar revisão.
+O `main` continua sendo do Gui: nada daqui entra lá sem ele revisar.
+
+Ponto de partida: `main` + os 13 PRs abertos (#4, #5, #16, #17, #2, #3, #10, #12,
+#13, #6, #7, #8, #11), mais duas correções que apareceram ao compilar
+(ver "Diário" no fim).
+
+## Objetivos do Gui (30/12/2026)
+
+1. Organizar os testes.
+2. Linguagem mais rápida e mais segura.
+3. Um compilador "onboard" (dentro da própria linguagem) incrível.
+4. Usar a Celeste para definir novas linguagens, com JIT: "algo como luajit + racket".
+5. Backends WASM e IL.
+6. Uma IDE com imagem, como Smalltalk, rodando no navegador.
+
+A ordem abaixo é a ordem de dependência: cada fase deixa a próxima mais barata.
+
+## Fase 1: testes (agora)
+
+Sem uma suíte confiável não dá para acelerar nem reescrever nada com segurança.
+
+- Testes separados por assunto em `lightning_programs/tests/<categoria>/`.
+- Um executor (`lightning_test_runner`, em C#, roda igual no Windows e no Linux)
+  que roda cada arquivo em um processo próprio, com tempo limite, e mostra
+  PASSOU/FALHOU por arquivo. Um arquivo que quebra não derruba os outros.
+- Testes de erro: arquivos que *devem* falhar, com a mensagem esperada na
+  primeira linha (`// espera: ...`). Hoje não há como testar um erro de
+  compilação.
+- O interpretador devolve código de saída diferente de zero quando o programa
+  falha (hoje sempre devolve 0).
+- CI no GitHub Actions para o main-claude.
+- `tests/test.ltn` continua funcionando como antes.
+
+## Fase 2: segurança
+
+Bugs já confirmados no `main` (lista do trabalho de 30/12):
+
+- `Unit.Equals` lança exceção quando os tipos diferem; `-1` e `false` têm o mesmo
+  hash, então um Map com as duas chaves quebra.
+- `TableUnit.Set` faz cast para `int` e preenche com Void até o índice; um índice
+  enorme aloca memória sem limite.
+- `TableUnit.Get` lança `not_found` e engole exceções da tabela de extensão.
+- `StringSlice` devolve `true` quando `end >= length`.
+- `tasks()` sempre devolve `true`.
+- `SET` sem lock enquanto `GET` usa lock.
+- O parser aceita omitir `;` onde a gramática exige.
+
+Depois: menos exceções C# no caminho normal (Option/Result no lugar), limites de
+pilha e de recursão testados, e um fuzzer simples do scanner/parser.
+
+## Fase 3: velocidade
+
+- Primeiro medir: pasta `benchmarks/` (fib, loops, tabelas, closures, strings)
+  com tempos guardados por commit.
+- Tirar alocações do caminho quente (`GET`/`SET` alocam `Unit[]` hoje).
+- Otimizações no compilador: dobra de constantes, eliminação de código morto,
+  superinstruções para padrões comuns (carregar local + somar, etc.).
+- Locks só onde há concorrência de verdade.
+
+## Fase 4: um IR e o formato de bytecode
+
+Base comum para o compilador onboard, para o JIT e para os backends.
+
+- Formato `.ltnc` documentado (o branch claude/cool-feature já tinha um
+  começo; trago só o que não depende de const/mut).
+- Um IR textual, legível e estável, entre o AST e o bytecode. É ele que outras
+  linguagens vão gerar.
+
+## Fase 5: compilador onboard
+
+- Scanner, parser e compilador escritos em Celeste (já existe um começo em
+  `lightning_programs/compiler/`), gerando o mesmo IR.
+- AST como tabelas da própria linguagem, `quote`/`quasiquote` e macros
+  higiênicas, no espírito do Racket.
+- Bootstrap: o compilador C# compila o compilador Celeste, que depois se compila.
+
+## Fase 6: linguagens definidas em Celeste, com JIT
+
+- Uma linguagem = leitor (parser, com o parsec que já existe) + expansor (macros)
+  + gerador de IR. Um cabeçalho tipo `#lang` escolhe a linguagem do arquivo.
+- JIT: IR → CIL com `DynamicMethod`/expression trees. Começo com funções
+  quentes (contador de chamadas) e depois traço de laços, como o LuaJIT.
+- Exemplos para provar a ideia: uma Lisp pequena, uma calculadora e um
+  subconjunto de Smalltalk, como está no `celeste_roadmap.txt`.
+
+## Fase 7: backends WASM e IL
+
+- IL: o mesmo gerador do JIT, salvando assemblies em disco (AOT).
+- WASM: dois caminhos. Primeiro rodar a VM C# no navegador (.NET browser-wasm).
+  Depois gerar WASM direto do IR para código sem tabelas dinâmicas.
+
+## Fase 8: IDE no navegador com imagem
+
+- A VM rodando no navegador (Fase 7) com editor, REPL e inspetor de objetos.
+- Imagem: salvar e carregar o estado da VM inteiro (globais, módulos, tabelas,
+  closures) em um arquivo, como no Smalltalk. Editar uma função muda a imagem
+  viva.
+- Publicada como página estática, igual ao playground da Celeste next.
+
+## Fora deste branch
+
+- const/mut/move e o modelo de proteção do claude/cool-feature: o Gui decide
+  depois se e como voltam.
+- A Celeste next (compilador C89, outro repositório) é outro projeto.
+
+## Diário
+
+- 30/12: branch criado a partir do `main` com os 13 PRs. Compilado com
+  .NET 10.0.116.
+- 30/12: o PR #3 usava a API de `TableUnit` do claude/cool-feature
+  (`new TableUnit(null)`, `.Elements`) e não compilava sobre o `main`. Ajustado
+  para `new TableUnit()`, `Push` e `GetEnumerableElements`.
+- 30/12: o teste do PR #11 esperava `false or inc()` == `false`, mas `inc()`
+  devolve `true`. O short-circuit do PR #10 está certo; corrigi o teste. Suíte:
+  0 erros.
