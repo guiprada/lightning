@@ -31,8 +31,32 @@ compilador.gerar = function(arvore, modulo) {
 	return gerador.gerar(arvore, modulo)
 }
 
+// outras linguagens: um arquivo que começa com "#lang nome" é lido pelo
+// leitor de linguagens/nome.ltn (lisp.ler(fonte) -> Result com a árvore da
+// Celeste). Uma linguagem nova se registra com compilador.registrar.
+var linguagens = []
+
+compilador.registrar = function(nome, leitor) {
+	linguagens:push([nome: nome, leitor: leitor])
+}
+
+function arvore_de(fonte) {
+	if (fonte:length() > 6 and fonte:slice(0, 6) == "#lang ") {
+		var fim = 6
+		while (fim < fonte:length() and fonte:char_at(fim) != '\n' and fonte:char_at(fim) != ' ' and fonte:char_at(fim) != '\r') { fim = fim + 1 }
+		var nome = fonte:slice(6, fim)
+		// o resto começa na mesma linha, para as linhas dos erros baterem
+		var resto = fonte:slice(fim, fonte:length())
+		for (var i = 0; i < linguagens:size(); i++) {
+			if (linguagens[i].nome == nome) { return linguagens[i].leitor.ler(resto) }
+		}
+		return ResultError("linguagem desconhecida: " .. nome)
+	}
+	return compilador.arvore(fonte)
+}
+
 compilador.compilar = function(fonte, modulo) {
-	var arvore = compilador.arvore(fonte)
+	var arvore = arvore_de(fonte)
 	if (arvore:is_error()) { return arvore }
 	var expandida = expansor.expandir(arvore:unwrap())
 	if (expandida:is_error()) { return expandida }
@@ -90,5 +114,8 @@ compilador.sem_posicoes = function(texto) {
 	}
 	return saida .. corta_posicao(linha)
 }
+
+// a Lisp de linguagens/lisp.ltn vem registrada
+compilador.registrar("lisp", require("linguagens/lisp.ltn"))
 
 return compilador

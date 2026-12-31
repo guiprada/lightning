@@ -41,6 +41,20 @@ A árvore também é dado fora das macros: `compilador.arvore(fonte)` devolve a
 árvore, `compilador.expandir(arvore)` expande as macros e
 `compilador.gerar(arvore, modulo)` gera o IR de uma árvore montada à mão.
 
+## Outras linguagens (`#lang`)
+
+Um fonte que começa com `#lang nome` é lido pelo leitor registrado com esse
+nome, que devolve a árvore da Celeste; daí em diante é o mesmo caminho
+(macros, gerador de IR, VM). A primeira é uma Lisp pequena,
+`linguagens/lisp.ltn`:
+
+    var compilador = require("compilador/compilador.ltn")
+    compilador.rodar("#lang lisp\n(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n(fib 20)", "fib")
+
+Uma linguagem nova é um módulo com `ler(fonte)` que devolve um Result com a
+lista de comandos (montada com `ast.ltn`), registrado com
+`compilador.registrar("nome", modulo)`. Testes em `tests/linguagens_novas/`.
+
 ## Bootstrap
 
 `bootstrap.ltn` faz o compilador compilar a si mesmo. Na etapa 1, o compilador

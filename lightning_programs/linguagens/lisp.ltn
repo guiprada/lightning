@@ -1,0 +1,351 @@
+// Uma Lisp pequena definida em Celeste (Fase 6 do roadmap).
+//
+// lisp.ler(fonte) lê s-expressões e devolve um Result com a árvore da Celeste
+// (os nós de compilador/ast.ltn). O resto é o compilador da Celeste: macros,
+// gerador de IR e a VM. Um arquivo que começa com "#lang lisp" é compilado por
+// aqui (ver compilador.compilar).
+//
+//   (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+//   (display (fib 20))
+//
+// Formas: define (variável ou função), lambda, if, begin, let, set!, while,
+// and, or, not, quote só de símbolos e listas de dados. Operadores: + - * /
+// (com vários argumentos), = < <= > >= != e .. (junta strings). Listas:
+// (list a b), (nth l i), (length l), (push l x). (display x) escreve uma
+// linha. Qualquer outra lista é uma chamada de função; funções da Celeste
+// (write_line, math.sqroot...) podem ser chamadas pelo nome. O valor do programa
+// é o da última expressão.
+
+var lisp = [:]
+var ast = require("compilador/ast.ltn")
+
+var erro = ""
+
+function falha(mensagem, linha) {
+	if (erro == "") { erro = "lisp, linha " .. linha .. ": " .. mensagem }
+	return ast.falso()
+}
+
+// ------------------------------------------------------------- leitor
+
+function eh_digito(c) { return c >= '0' and c <= '9' }
+
+function eh_separador(c) {
+	return c == ' ' or c == '\n' or c == '\t' or c == '\r' or c == '(' or c == ')'
+}
+
+// texto -> lista de átomos e listas: [tipo: "numero"|"texto"|"simbolo"|"lista", ...]
+function ler_tudo(fonte) {
+	var pilha = [[]]
+	var linhas = [0]
+	var i = 0
+	var linha = 1
+	var n = fonte:length()
+	while (i < n and erro == "") {
+		var c = fonte:char_at(i)
+		if (c == '\n') {
+			linha = linha + 1
+			i = i + 1
+		} else if (c == ' ' or c == '\t' or c == '\r') {
+			i = i + 1
+		} else if (c == ';') {
+			while (i < n and fonte:char_at(i) != '\n') { i = i + 1 }
+		} else if (c == '(') {
+			pilha:push([])
+			linhas:push(linha)
+			i = i + 1
+		} else if (c == ')') {
+			if (pilha:size() == 1) {
+				falha("')' sem '('", linha)
+			} else {
+				var feita = pilha[pilha:size() - 1]
+				pilha:pop()
+				var l = linhas[linhas:size() - 1]
+				linhas:pop()
+				pilha[pilha:size() - 1]:push([tipo: "lista", itens: feita, linha: l])
+			}
+			i = i + 1
+		} else if (c == '"') {
+			var j = i + 1
+			while (j < n and fonte:char_at(j) != '"') { j = j + 1 }
+			if (j >= n) { falha("string sem fechar", linha) }
+			else {
+				pilha[pilha:size() - 1]:push([tipo: "texto", valor: fonte:slice(i + 1, j):unescape(), linha: linha])
+			}
+			i = j + 1
+		} else {
+			var j = i
+			while (j < n and !eh_separador(fonte:char_at(j))) { j = j + 1 }
+			var palavra = fonte:slice(i, j)
+			var primeiro = palavra:char_at(0)
+			var numero = eh_digito(primeiro)
+			if (primeiro == '-' and palavra:length() > 1) { numero = eh_digito(palavra:char_at(1)) }
+			if (numero) {
+				if (palavra:contains(".")) {
+					pilha[pilha:size() - 1]:push([tipo: "numero", valor: palavra:to_float(), linha: linha])
+				} else {
+					pilha[pilha:size() - 1]:push([tipo: "numero", valor: palavra:to_integer(), linha: linha])
+				}
+			} else {
+				pilha[pilha:size() - 1]:push([tipo: "simbolo", valor: palavra, linha: linha])
+			}
+			i = j
+		}
+	}
+	if (erro == "" and pilha:size() > 1) {
+		falha("falta ')' para fechar a lista aberta na linha " .. linhas[linhas:size() - 1], linha)
+	}
+	return pilha[0]
+}
+
+// ---------------------------------------------------------- tradutor
+
+// nomes da Lisp que não são nomes válidos na Celeste: fib-rapido -> fib_rapido
+function nome(s) {
+	var saida = ""
+	for (var i = 0; i < s:length(); i++) {
+		var c = s:char_at(i)
+		if (c == '-' or c == '?' or c == '!' or c == '*') { saida = saida .. "_" } else { saida = saida .. c }
+	}
+	return saida
+}
+
+function simbolo(x, valor) {
+	return x.tipo == "simbolo" and x.valor == valor
+}
+
+// "math.sqrt" -> ["math", "sqrt"]
+function ponto(s) {
+	var partes = []
+	var atual = ""
+	for (var i = 0; i < s:length(); i++) {
+		var c = s:char_at(i)
+		if (c == '.' and atual != "" and i + 1 < s:length()) {
+			partes:push(atual)
+			atual = ""
+		} else { atual = atual .. c }
+	}
+	partes:push(atual)
+	return partes
+}
+
+var expressao = false
+var comandos_com_retorno = false
+var sequencia = false
+
+var aritmeticos = ["+", "-", "*", "/", ".."]
+var comparacoes = ["=", "!=", "<", "<=", ">", ">="]
+var celeste_comparacoes = ["==", "!=", "<", "<=", ">", ">="]
+
+function indice(lista, valor) {
+	for (var i = 0; i < lista:size(); i++) {
+		if (lista[i] == valor) { return i }
+	}
+	return -1
+}
+
+function exige(itens, quantos, forma, linha) {
+	if (itens:size() < quantos) {
+		falha("(" .. forma .. " ...) precisa de " .. (quantos - 1) .. " argumento(s)", linha)
+		return false
+	}
+	return true
+}
+
+// parâmetros de (define (f a b) ...) ou (lambda (a b) ...)
+function parametros(lista) {
+	var saida = []
+	for (var i = 0; i < lista:size(); i++) {
+		if (lista[i].tipo != "simbolo") {
+			falha("parâmetro tem que ser um nome", lista[i].linha)
+		} else {
+			saida:push(nome(lista[i].valor))
+		}
+	}
+	return saida
+}
+
+// corpo de função: os comandos, e o valor da última expressão é devolvido
+function corpo(itens, de) {
+	var partes = []
+	for (var i = de; i < itens:size(); i++) { partes:push(itens[i]) }
+	return comandos_com_retorno(partes)
+}
+
+// (f a b) com f qualquer expressão
+function chamada(itens) {
+	var args = []
+	for (var i = 1; i < itens:size(); i++) { args:push(expressao(itens[i])) }
+	// math.sqroot vira o campo sqroot da tabela math (ver expressao)
+	return ast.chamada(expressao(itens[0]), args)
+}
+
+function forma(x) {
+	var itens = x.itens
+	if (itens:size() == 0) { return ast.lista([]) }
+	var cabeca = itens[0]
+	if (cabeca.tipo == "simbolo") {
+		var op = cabeca.valor
+		var k = indice(aritmeticos, op)
+		if (k >= 0) {
+			if (!exige(itens, 2, op, x.linha)) { return ast.falso() }
+			if (itens:size() == 2) {
+				if (op == "-") { return ast.menos(expressao(itens[1])) }
+				return expressao(itens[1])
+			}
+			var acc = expressao(itens[1])
+			for (var i = 2; i < itens:size(); i++) { acc = ast.binario(op, acc, expressao(itens[i])) }
+			return acc
+		}
+		k = indice(comparacoes, op)
+		if (k >= 0) {
+			if (!exige(itens, 3, op, x.linha)) { return ast.falso() }
+			return ast.binario(celeste_comparacoes[k], expressao(itens[1]), expressao(itens[2]))
+		}
+		if (op == "and" or op == "or") {
+			if (!exige(itens, 3, op, x.linha)) { return ast.falso() }
+			var acc = expressao(itens[1])
+			for (var i = 2; i < itens:size(); i++) { acc = ast.logico(op, acc, expressao(itens[i])) }
+			return acc
+		}
+		if (op == "not") { return ast.nao(expressao(itens[1])) }
+		if (op == "if") {
+			if (!exige(itens, 3, "if", x.linha)) { return ast.falso() }
+			// if como expressão: uma função sem parâmetros chamada na hora
+			return ast.chamada(ast.funcao([], comandos_com_retorno([x])), [])
+		}
+		if (op == "begin" or op == "let" or op == "while" or op == "set!" or op == "define") {
+			return ast.chamada(ast.funcao([], comandos_com_retorno([x])), [])
+		}
+		if (op == "lambda") {
+			if (!exige(itens, 3, "lambda", x.linha)) { return ast.falso() }
+			return ast.funcao(parametros(itens[1].itens), corpo(itens, 2))
+		}
+		if (op == "list") {
+			var elementos = []
+			for (var i = 1; i < itens:size(); i++) { elementos:push(expressao(itens[i])) }
+			return ast.lista(elementos)
+		}
+		if (op == "nth") { return ast.chamada("lisp_nth", [expressao(itens[1]), expressao(itens[2])]) }
+		if (op == "length") { return ast.metodo(expressao(itens[1]), "size", []) }
+		if (op == "push") { return ast.metodo(expressao(itens[1]), "push", [expressao(itens[2])]) }
+		if (op == "display") { return ast.chamada("write_line", [expressao(itens[1])]) }
+		if (op == "quote") {
+			var q = itens[1]
+			if (q.tipo == "simbolo") { return ast.texto(q.valor) }
+			return falha("quote só de símbolos", x.linha)
+		}
+	}
+	return chamada(itens)
+}
+
+expressao = function(x) {
+	if (erro != "") { return ast.falso() }
+	if (x.tipo == "numero") { return ast.numero(x.valor) }
+	if (x.tipo == "texto") { return ast.texto(x.valor) }
+	if (x.tipo == "simbolo") {
+		if (x.valor == "#t" or x.valor == "true") { return ast.verdadeiro() }
+		if (x.valor == "#f" or x.valor == "false") { return ast.falso() }
+		var partes = ponto(x.valor)
+		if (partes:size() > 1) {
+			var campos = []
+			for (var i = 1; i < partes:size(); i++) { campos:push(partes[i]) }
+			return ast.nome(nome(partes[0]), campos)
+		}
+		return ast.nome(nome(x.valor), false)
+	}
+	return forma(x)
+}
+
+// um comando (define, set!, while, let, begin, if) ou uma expressão;
+// devolve uma lista de comandos; com retorno, o último valor é devolvido
+function comando(x, com_retorno) {
+	if (x.tipo == "lista" and x.itens:size() > 0 and x.itens[0].tipo == "simbolo") {
+		var itens = x.itens
+		var op = itens[0].valor
+		if (op == "define") {
+			if (!exige(itens, 3, "define", x.linha)) { return [] }
+			var alvo = itens[1]
+			if (alvo.tipo == "lista") {
+				var nome_f = nome(alvo.itens[0].valor)
+				var params = []
+				for (var i = 1; i < alvo.itens:size(); i++) { params:push(alvo.itens[i]) }
+				var d = ast.declara_funcao(nome_f, parametros(params), corpo(itens, 2))
+				if (com_retorno) { return [d, ast.retorna(ast.nome(nome_f, false))] }
+				return [d]
+			}
+			var v = ast.declara(nome(alvo.valor), expressao(itens[2]))
+			if (com_retorno) { return [v, ast.retorna(ast.nome(nome(alvo.valor), false))] }
+			return [v]
+		}
+		if (op == "set!") {
+			if (!exige(itens, 3, "set!", x.linha)) { return [] }
+			var a = ast.atribui(nome(itens[1].valor), expressao(itens[2]))
+			if (com_retorno) { return [ast.retorna(a)] }
+			return [ast.faz(a)]
+		}
+		if (op == "if") {
+			var entao = ast.bloco(comando(itens[2], com_retorno))
+			var senao = false
+			if (itens:size() > 3) { senao = ast.bloco(comando(itens[3], com_retorno)) }
+			var s = ast.se(expressao(itens[1]), entao, senao)
+			if (com_retorno and itens:size() <= 3) { return [s, ast.retorna(ast.falso())] }
+			return [s]
+		}
+		if (op == "begin") {
+			var partes = []
+			for (var i = 1; i < itens:size(); i++) { partes:push(itens[i]) }
+			return [ast.bloco(sequencia(partes, com_retorno))]
+		}
+		if (op == "let") {
+			// (let ((x 1) (y 2)) corpo...)
+			var cmds = []
+			var pares = itens[1].itens
+			for (var i = 0; i < pares:size(); i++) {
+				cmds:push(ast.declara(nome(pares[i].itens[0].valor), expressao(pares[i].itens[1])))
+			}
+			var partes = []
+			for (var i = 2; i < itens:size(); i++) { partes:push(itens[i]) }
+			var resto = sequencia(partes, com_retorno)
+			for (var i = 0; i < resto:size(); i++) { cmds:push(resto[i]) }
+			return [ast.bloco(cmds)]
+		}
+		if (op == "while") {
+			var partes = []
+			for (var i = 2; i < itens:size(); i++) { partes:push(itens[i]) }
+			var w = ast.enquanto(expressao(itens[1]), ast.bloco(sequencia(partes, false)))
+			if (com_retorno) { return [w, ast.retorna(ast.falso())] }
+			return [w]
+		}
+	}
+	if (com_retorno) { return [ast.retorna(expressao(x))] }
+	return [ast.faz(expressao(x))]
+}
+
+sequencia = function(partes, com_retorno) {
+	var saida = []
+	for (var i = 0; i < partes:size(); i++) {
+		var ultimo = com_retorno and i == partes:size() - 1
+		var cmds = comando(partes[i], ultimo)
+		for (var k = 0; k < cmds:size(); k++) { saida:push(cmds[k]) }
+	}
+	if (partes:size() == 0 and com_retorno) { saida:push(ast.retorna(ast.falso())) }
+	return saida
+}
+
+comandos_com_retorno = function(partes) {
+	return sequencia(partes, true)
+}
+
+lisp.ler = function(fonte) {
+	erro = ""
+	var expressoes = ler_tudo(fonte)
+	if (erro != "") { return ResultError(erro) }
+	var arvore = [ast.declara_funcao("lisp_nth", ["l", "i"], [ast.retorna(ast.indice("l", ast.nome("i", false)))])]
+	var programa = sequencia(expressoes, true)
+	for (var i = 0; i < programa:size(); i++) { arvore:push(programa[i]) }
+	if (erro != "") { return ResultError(erro) }
+	return ResultValue(arvore)
+}
+
+return lisp

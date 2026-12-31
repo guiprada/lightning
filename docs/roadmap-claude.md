@@ -271,7 +271,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   e declaravam a função errada. Também: duas cópias do mesmo arquivo
   carregadas por VMs diferentes eram tratadas como o mesmo módulo; agora cada
   uma tem seu índice.
-- Próximo: a primeira linguagem definida em Celeste (Fase 6): um leitor que
-  produz a árvore da Celeste e o gerador de IR que já existe. Na velocidade,
-  o que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
-  `CalculateEnvShift` e as chamadas de função.
+- 31/12: a primeira linguagem definida em Celeste (Fase 6). `linguagens/lisp.ltn`
+  é uma Lisp pequena (define, lambda, if, let, set!, while, begin, and/or/not,
+  listas, closures, funções da Celeste pelo nome) que lê s-expressões e
+  devolve a árvore da Celeste; o resto é o compilador que já existia. Um fonte
+  que começa com `#lang lisp` vai por ela, e `compilador.registrar` aceita
+  outras. Teste: `linguagens_novas/lisp.ltn`.
+- Próximo: rodar um arquivo `#lang` direto pelo interpretador; depois o JIT
+  (IR → código .NET) e a medição contra a VM. Na velocidade, o que ainda pesa
+  é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e
+  as chamadas de função.
