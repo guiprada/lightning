@@ -357,5 +357,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   inteiros (saltos por um laço de despacho sobre os blocos básicos). `fib(30)`:
   332 ms na VM, 160 no JIT, 9 no wasm (JavaScript: 7). `check.py` compara cada
   chamada com o interpretador, e o CI roda.
-- Próximo: valores com etiqueta no wasm (para strings, floats, tabelas) e usar
-  o módulo no playground; no JIT, compilar menos código nas funções grandes.
+- 31/12: o playground usa o backend WASM: as funções só com inteiros viram um
+  módulo wasm antes de o programa rodar, e a VM chama o wasm quando todos os
+  argumentos são inteiros (`FunctionUnit.Native`). No runtime do playground,
+  `fib(25)` de 700 para 15 ms. Recursão funda demais para o navegador volta
+  para a VM. A barra mostra o que foi para o wasm, e uma caixa desliga.
+- Próximo: valores com etiqueta no wasm (para strings, floats, tabelas); no
+  JIT, compilar menos código nas funções grandes.

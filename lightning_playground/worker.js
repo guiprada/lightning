@@ -7,7 +7,31 @@ let ready = null;
 function boot() {
   if (!ready) {
     ready = (async () => {
-      const { getAssemblyExports, getConfig } = await dotnet.withApplicationArguments().create();
+      const { getAssemblyExports, getConfig, setModuleImports } = await dotnet.withApplicationArguments().create();
+      // the wasm module the backend makes from a program's integer functions
+      // (lightning/Compiler/WasmBackend.cs); the VM calls into it
+      let native = null;
+      const call = (name, ...args) => {
+        try {
+          return native.exports[name](...args);
+        } catch (e) {
+          if (e instanceof WebAssembly.RuntimeError && /divide by zero|division by zero/i.test(e.message))
+            throw new Error('Attempted to divide by zero.');
+          if (e instanceof RangeError)
+            throw new Error('celeste-wasm: stack');
+          throw e;
+        }
+      };
+      setModuleImports('celeste-wasm', {
+        load: (bytes) => {
+          try { native = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}); return true; }
+          catch (e) { native = null; return false; }
+        },
+        call0: (name) => call(name),
+        call1: (name, a) => call(name, a),
+        call2: (name, a, b) => call(name, a, b),
+        call3: (name, a, b, c) => call(name, a, b, c),
+      });
       const exports = await getAssemblyExports(getConfig().mainAssemblyName);
       const P = exports.Playground;
       // modules that require() can load: assert.ltn, assert_counter.ltn, tests/apoio/...
@@ -20,9 +44,10 @@ function boot() {
 }
 
 self.onmessage = async (ev) => {
-  const { id, src } = ev.data;
+  const { id, src, nativo } = ev.data;
   try {
     const P = await boot();
+    P.SetNative(nativo !== false);
     const t0 = performance.now();
     const text = P.Run(src);
     const ms = performance.now() - t0;
@@ -31,7 +56,7 @@ self.onmessage = async (ev) => {
     const ok = status.startsWith('ok ');
     if (body) postMessage({ id, kind: 'out', text: body });
     if (!ok) postMessage({ id, kind: 'err', text: status.replace(/^erro /, '') + '\n' });
-    postMessage({ id, kind: 'done', ok, value: ok ? status.slice(3) : '', ms });
+    postMessage({ id, kind: 'done', ok, value: ok ? status.slice(3) : '', ms, wasm: P.LastNative() });
   } catch (e) {
     const msg = String(e && e.message || e);
     postMessage({ id, kind: 'err', text: (/call stack|stack overflow|recursion/i.test(msg)

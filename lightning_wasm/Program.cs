@@ -15,6 +15,98 @@ public static partial class Playground
 {
     public static void Main() { }
 
+    // The functions of a program that use only integers are compiled to a
+    // wasm module (WasmBackend), which the page's JavaScript instantiates;
+    // the VM calls them there when all arguments are integers (see
+    // FunctionUnit.Native). Off with SetNative(false).
+    static bool native = true;
+
+    [JSExport]
+    public static void SetNative(bool p_on) { native = p_on; }
+
+    // what the last run compiled to wasm, for the page to show
+    static string lastNative = "";
+    [JSExport]
+    public static string LastNative() { return lastNative; }
+
+    [JSImport("load", "celeste-wasm")]
+    internal static partial bool LoadWasm(byte[] p_module);
+    [JSImport("call0", "celeste-wasm")]
+    [return: JSMarshalAs<JSType.BigInt>]
+    internal static partial long Call0(string p_name);
+    [JSImport("call1", "celeste-wasm")]
+    [return: JSMarshalAs<JSType.BigInt>]
+    internal static partial long Call1(string p_name, [JSMarshalAs<JSType.BigInt>] long p_a);
+    [JSImport("call2", "celeste-wasm")]
+    [return: JSMarshalAs<JSType.BigInt>]
+    internal static partial long Call2(string p_name, [JSMarshalAs<JSType.BigInt>] long p_a, [JSMarshalAs<JSType.BigInt>] long p_b);
+    [JSImport("call3", "celeste-wasm")]
+    [return: JSMarshalAs<JSType.BigInt>]
+    internal static partial long Call3(string p_name, [JSMarshalAs<JSType.BigInt>] long p_a, [JSMarshalAs<JSType.BigInt>] long p_b, [JSMarshalAs<JSType.BigInt>] long p_c);
+
+    static void AttachNative(Chunk p_chunk)
+    {
+        lastNative = "";
+        if (!native)
+            return;
+        WasmBackend.Result compiled;
+        try
+        {
+            compiled = WasmBackend.Compile(p_chunk);
+        }
+        catch (Exception)
+        {
+            return; // the VM runs everything
+        }
+        if (compiled.Exported.Count == 0)
+            return;
+        try
+        {
+            if (!LoadWasm(compiled.Module))
+                return;
+        }
+        catch (Exception)
+        {
+            return; // no wasm loader on this page
+        }
+        List<string> attached = new List<string>();
+        foreach (Unit d in p_chunk.GetData)
+        {
+            if (d.UnitType != UnitType.Function) continue;
+            FunctionUnit f = (FunctionUnit)d.heapUnitValue;
+            if (!compiled.Exported.Contains(f.Name)) continue;
+            string name = f.Name;
+            Func<long[], long> call;
+            switch (f.Arity)
+            {
+                case 0: call = a => Call0(name); break;
+                case 1: call = a => Call1(name, a[0]); break;
+                case 2: call = a => Call2(name, a[0], a[1]); break;
+                case 3: call = a => Call3(name, a[0], a[1], a[2]); break;
+                default: continue;
+            }
+            f.Native = a =>
+            {
+                try
+                {
+                    return call(a);
+                }
+                catch (JSException e)
+                {
+                    string message = e.Message.StartsWith("Error: ") ? e.Message.Substring(7) : e.Message;
+                    // the browser's stack is shorter than the VM's: the call
+                    // (which changes nothing outside) runs again in the VM
+                    if (message == "celeste-wasm: stack")
+                        throw new VM.NativeUnavailable();
+                    throw new Exception(message);
+                }
+            };
+            if (!attached.Contains(name))
+                attached.Add(name);
+        }
+        lastNative = string.Join(", ", attached);
+    }
+
     // Puts a module where require() finds it (the in-memory file system).
     [JSExport]
     public static void AddModule(string p_path, string p_source)
@@ -76,6 +168,7 @@ public static partial class Playground
 
     static string RunChunk(StringWriter p_output, Chunk p_chunk)
     {
+        AttachNative(p_chunk);
         VM vm = new VM(p_chunk);
         ResultUnit result = vm.ProtectedRun();
         if (result.HasValue)

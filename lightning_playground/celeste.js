@@ -38,7 +38,7 @@
         return;
       }
       delete waiting[m.id];
-      job.resolve({ ok: m.ok, saida: job.saida, erro: job.erro, valor: m.value, ms: m.ms });
+      job.resolve({ ok: m.ok, saida: job.saida, erro: job.erro, valor: m.value, ms: m.ms, wasm: m.wasm || '' });
     };
     worker.onerror = function (e) {
       for (var id in waiting) {

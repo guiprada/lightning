@@ -3,6 +3,10 @@
   const EXAMPLES = JSON.parse(document.getElementById('examples-data').textContent);
   const $ = (s) => document.querySelector(s);
   const ta = $('#code'), hl = $('#hl'), gutter = $('#gutter'), out = $('#out'), status = $('#status');
+  // the integer functions as WebAssembly (on unless turned off here)
+  const nativo = $('#nativo');
+  try { if (localStorage.getItem('celeste-nativo') === '0') nativo.checked = false; } catch (e) {}
+  nativo.addEventListener('change', () => { try { localStorage.setItem('celeste-nativo', nativo.checked ? '1' : '0'); } catch (e) {} });
   const sel = $('#examples'), runBtn = $('#run'), stopBtn = $('#stop'), shareBtn = $('#share');
   let errorLine = 0;
   let storeKey = 'celeste-vm-src';
@@ -142,7 +146,7 @@
     status.textContent = booted ? 'rodando…' : 'carregando a VM…';
     clearInterval(timer);
     timer = setInterval(() => { status.textContent = (booted ? 'rodando… ' : 'carregando a VM… ') + ((performance.now() - t0) / 1000).toFixed(1) + ' s'; }, 250);
-    worker.postMessage({ id: current, src: ta.value });
+    worker.postMessage({ id: current, src: ta.value, nativo: nativo.checked });
   }
   function onMsg(ev) {
     const d = ev.data;
@@ -153,7 +157,7 @@
       const ms = d.ms < 1000 ? Math.round(d.ms) + ' ms' : (d.ms / 1000).toFixed(2) + ' s';
       if (d.ok) {
         if (d.value && d.value !== '(void)') { const r = document.createElement('span'); r.className = 'ret'; r.textContent = '\n→ ' + d.value + '\n'; out.appendChild(r); }
-        status.textContent = 'terminou · ' + ms; status.className = 'ok';
+        status.textContent = 'terminou · ' + ms + (d.wasm ? ' · wasm: ' + d.wasm : ''); status.className = 'ok';
       }
       else if (errorLine) { status.textContent = 'não compilou'; status.className = 'bad'; }
       else { status.textContent = 'parou com erro · ' + ms; status.className = 'bad'; }

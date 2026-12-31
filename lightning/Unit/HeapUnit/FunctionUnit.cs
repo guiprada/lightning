@@ -23,6 +23,10 @@ namespace lightningUnit
         public System.Func<lightningVM.VM, Unit, Unit, Unit, Unit> Direct3;
         public int JitCalls;
         public bool JitFailed;
+        // The function compiled ahead to native code (the playground's wasm
+        // module, see WasmBackend), for calls whose arguments are all
+        // integers: takes them first argument first, returns the result.
+        public System.Func<long[], long> Native;
         public int JitVersion;
 
         // Called when the body changes (module relocation), so a compiled

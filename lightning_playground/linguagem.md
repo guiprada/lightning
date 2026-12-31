@@ -43,6 +43,15 @@ repositório, por pasta. Um teste passa quando o programa devolve 0, que é o
 número de asserts que falharam. Os testes da pasta `erros` devem falhar com a
 mensagem da primeira linha. Os testes que usam Roslyn ficaram de fora.
 
+## WebAssembly
+
+As funções de um programa que só usam inteiros (contas, comparações, laços,
+chamadas entre elas) viram WebAssembly antes de o programa rodar, e o
+navegador as transforma em código de máquina. A VM chama essa versão sempre
+que todos os argumentos são inteiros; com outros tipos, a função roda na VM
+como sempre. `fib(25)` cai de uns 700 ms para uns 15 ms. A barra mostra quais
+funções foram para o wasm, e a caixa **wasm** desliga isso.
+
 ## Celeste em outras páginas
 
 Uma página qualquer do mesmo site pode rodar Celeste sem o playground: carregue

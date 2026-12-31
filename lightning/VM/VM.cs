@@ -374,6 +374,8 @@ namespace lightningVM
                         stack.Push(p_args[i]);
 
                 FunctionUnit jit_func = (FunctionUnit)p_callable.heapUnitValue;
+                if (jit_func.Native != null && TryNative(jit_func))
+                    return stack.Pop();
                 if (Jit.Enabled && jitDepth < Jit.MaxDepth && (jit_func.Jitted != null || Jit.Warm(jit_func, this)))
                 {
                     jitDepth++;
@@ -575,6 +577,8 @@ namespace lightningVM
                 FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
                 if (p_argc != this_func.Arity && p_argc != ChunkText.CallArgsUnknown)
                     ArgumentCountError(this_func, p_argc);
+                if (this_func.Native != null && TryNative(this_func))
+                    return stack.Pop();
                 if (jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func, this)))
                 {
                     jitDepth++;
@@ -623,6 +627,41 @@ namespace lightningVM
             }
             Error("Trying to call " + this_callable.UnitType);
             return new Unit(UnitType.Void);
+        }
+
+        // Thrown by native code that could not run this call (the browser's
+        // stack is too short, say): the VM runs it instead.
+        public class NativeUnavailable : Exception { }
+
+        // Calls p_function's native code when every argument on the stack is
+        // an integer: pops them, pushes the result and returns true.
+        bool TryNative(FunctionUnit p_function)
+        {
+            int n = p_function.Arity;
+            if (stack.top < n)
+                return false;
+            for (int i = 0; i < n; i++)
+                if (!stack.Peek(i).IsInteger)
+                    return false;
+            long[] arguments = new long[n];
+            for (int i = 0; i < n; i++)
+                arguments[i] = stack.Peek(i).integerValue;
+            long result;
+            try
+            {
+                result = p_function.Native(arguments);
+            }
+            catch (NativeUnavailable)
+            {
+                // the interpreter runs this call and the later ones (trying the
+                // native code again at every nested call would repeat the
+                // failure at every level)
+                p_function.Native = null;
+                return false;
+            }
+            stack.top -= n;
+            stack.Push(new Unit((Integer)result));
+            return true;
         }
 
         // A compiled closure body reads its upvalues from the upvalue env that
@@ -1667,6 +1706,9 @@ namespace lightningVM
                                 FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
                                 if (instruction.opA != this_func.Arity && instruction.opA != ChunkText.CallArgsUnknown)
                                     ArgumentCountError(this_func, instruction.opA);
+
+                                if (this_func.Native != null && TryNative(this_func))
+                                    break;
 
                                 if (Jit.Enabled && jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func, this)))
                                 {

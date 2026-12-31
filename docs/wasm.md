@@ -67,10 +67,25 @@ O laço do benchmark `laco` (3 milhões de voltas) leva 11 ms no wasm.
 no interpretador e no módulo (pelo Node) e compara. Linhas `// fora: nome`
 dizem funções que precisam ficar de fora. O CI roda esse passo.
 
+## No playground
+
+Antes de rodar um programa, o playground compila as funções que entram para um
+módulo wasm (`lightning_wasm/Program.cs`, `AttachNative`), que o worker
+instancia (`lightning_playground/worker.js`, `celeste-wasm`). Cada função que
+entrou ganha `FunctionUnit.Native`, e a VM chama o wasm em vez de interpretar
+quando todos os argumentos da chamada são inteiros (`VM.TryNative`); com outros
+tipos, a função roda na VM. Essas funções não mexem em nada fora delas, então
+quando a pilha do navegador acaba antes da da VM (recursão funda), a chamada
+roda de novo na VM, e as seguintes dessa função também. Dividir por zero dá o
+mesmo erro da VM.
+
+No runtime do playground (o .NET em WebAssembly, que interpreta a VM),
+`fib(25)` cai de uns 700 ms para uns 15 ms. A barra diz quais funções foram
+para o wasm, e a caixa **wasm** desliga. `check_wasm_runtime.mjs` roda
+programas e as lições do tour com e sem o wasm e compara.
+
 ## Próximos passos
 
 - valores com etiqueta (o `Unit` da VM em wasm, com strings e tabelas na
   memória do módulo ou no GC do WebAssembly), para funções com outros tipos;
-- usar o módulo no playground: as funções que entram rodam no wasm e o resto
-  na VM;
 - floats (`f64`) e booleanos como resultado.
