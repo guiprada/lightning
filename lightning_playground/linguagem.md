@@ -1,11 +1,12 @@
-# A Lightning
+# A Celeste
 
-A Lightning é uma linguagem de script dinâmica, baseada em protótipos, com
-tabelas como estrutura de dados, closures, módulos e paralelismo. A VM é escrita
-em C#; aqui ela roda no seu navegador, compilada para WebAssembly. O nome novo da
-linguagem vai ser Celeste.
+A Celeste é uma linguagem de script dinâmica, baseada em protótipos, com tabelas
+como estrutura de dados, closures, módulos e paralelismo. Até agora ela se
+chamava Lightning, e o repositório ainda tem esse nome. A VM é escrita em C#;
+aqui ela roda no seu navegador, compilada para WebAssembly.
 
-Esta página roda o branch `main-claude` de guiprada/lightning.
+Esta página roda o branch `main-claude` de guiprada/lightning. A Celeste next,
+a próxima versão com tipos estáticos e posse, tem o próprio playground.
 
 ## Em poucas linhas
 

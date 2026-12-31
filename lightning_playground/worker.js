@@ -1,4 +1,4 @@
-// Runs the Lightning VM (.NET compiled to WebAssembly) off the page's thread.
+// Runs the Celeste (Lightning) VM (.NET compiled to WebAssembly) off the page's thread.
 // Messages in:  {id, src}
 // Messages out: {id, kind: 'out'|'err', text}  then  {id, kind: 'done', ok, value, ms}
 import { dotnet } from './framework/dotnet.js';
@@ -35,7 +35,7 @@ self.onmessage = async (ev) => {
   } catch (e) {
     const msg = String(e && e.message || e);
     postMessage({ id, kind: 'err', text: (/call stack|stack overflow|recursion/i.test(msg)
-      ? 'lightning: estouro de pilha (recursão funda demais)' : 'lightning: erro interno: ' + msg) + '\n' });
+      ? 'celeste: estouro de pilha (recursão funda demais)' : 'celeste: erro interno: ' + msg) + '\n' });
     postMessage({ id, kind: 'done', ok: false, value: '', ms: 0 });
   }
 };

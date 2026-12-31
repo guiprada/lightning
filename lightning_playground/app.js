@@ -1,4 +1,4 @@
-// Lightning playground: editor, examples, run. The VM runs in a worker.
+// Celeste (Lightning) playground: editor, examples, run. The VM runs in a worker.
 (function () {
   const EXAMPLES = JSON.parse(document.getElementById('examples-data').textContent);
   const $ = (s) => document.querySelector(s);
@@ -39,7 +39,7 @@
     for (let i = 1; i <= n; i++) g += i === errorLine ? `<span class="errline">${i}</span>\n` : i + '\n';
     gutter.innerHTML = g;
     syncScroll();
-    try { localStorage.setItem('lightning-src', ta.value); } catch (e) { /* private mode */ }
+    try { localStorage.setItem('celeste-vm-src', ta.value); } catch (e) { /* private mode */ }
   }
   function syncScroll() {
     hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft;
@@ -191,7 +191,7 @@
   let start = EXAMPLES[0].src;
   const m = location.hash.match(/^#code=([\w-]+)/);
   if (m) { try { start = b64d(m[1]); } catch (e) { /* bad link */ } }
-  else { try { start = localStorage.getItem('lightning-src') || start; } catch (e) { /* private mode */ } }
+  else { try { start = localStorage.getItem('celeste-vm-src') || start; } catch (e) { /* private mode */ } }
   setCode(start);
   newWorker();
   $('#reset').addEventListener('click', () => { sel.value = 0; setCode(EXAMPLES[0].src); clearOut(); });

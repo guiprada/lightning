@@ -1,7 +1,7 @@
-// Bem-vindo à Lightning, rodando inteira no seu navegador.
+// Bem-vindo à Celeste (antes chamada Lightning), rodando inteira no seu navegador.
 // Edite à vontade e aperte Rodar (ou Ctrl+Enter).
 
-write_line("Olá da Lightning!")
+write_line("Olá da Celeste!")
 
 function fatorial(n)
 {
