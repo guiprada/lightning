@@ -19,7 +19,7 @@ public static partial class Playground
     // The functions of a program that use only integers are compiled to a
     // wasm module (WasmBackend), which the page's JavaScript instantiates;
     // the VM calls them there when all arguments are integers (see
-    // FunctionUnit.Native). Off with SetNative(false).
+    // FunctionUnit.Natives). Off with SetNative(false).
     static bool native = true;
 
     [JSExport]
@@ -70,42 +70,60 @@ public static partial class Playground
         {
             return; // no wasm loader on this page
         }
+        Dictionary<string, List<WasmBackend.Variant>> variants = new Dictionary<string, List<WasmBackend.Variant>>();
+        foreach (WasmBackend.Variant v in compiled.Variants)
+        {
+            if (!variants.TryGetValue(v.Function, out List<WasmBackend.Variant> list))
+                variants[v.Function] = list = new List<WasmBackend.Variant>();
+            list.Add(v);
+        }
         List<string> attached = new List<string>();
         foreach (Unit d in p_chunk.GetData)
         {
             if (d.UnitType != UnitType.Function) continue;
             FunctionUnit f = (FunctionUnit)d.heapUnitValue;
-            if (!compiled.Exported.Contains(f.Name)) continue;
-            string name = f.Name;
-            Func<long[], long> call;
-            switch (f.Arity)
+            if (f.Arity > 3 || !variants.TryGetValue(f.Name, out List<WasmBackend.Variant> list)) continue;
+            NativeCall[] natives = new NativeCall[1 << f.Arity];
+            foreach (WasmBackend.Variant v in list)
             {
-                case 0: call = a => Call0(name); break;
-                case 1: call = a => Call1(name, a[0]); break;
-                case 2: call = a => Call2(name, a[0], a[1]); break;
-                case 3: call = a => Call3(name, a[0], a[1], a[2]); break;
-                default: continue;
+                int mask = 0;
+                for (int a = 0; a < v.Parameters.Length; a++)
+                    if (v.Parameters[a] == 'f') mask |= 1 << a;
+                natives[mask] = new NativeCall { Call = Wrap(v.Export, f.Arity), FloatResult = v.Result == 'f' };
             }
-            f.Native = a =>
-            {
-                try
-                {
-                    return call(a);
-                }
-                catch (JSException e)
-                {
-                    string message = e.Message.StartsWith("Error: ") ? e.Message.Substring(7) : e.Message;
-                    // the browser's stack is shorter than the VM's: the call
-                    // (which changes nothing outside) runs again in the VM
-                    if (message == "celeste-wasm: stack")
-                        throw new VM.NativeUnavailable();
-                    throw new Exception(message);
-                }
-            };
-            if (!attached.Contains(name))
-                attached.Add(name);
+            f.Natives = natives;
+            if (!attached.Contains(f.Name))
+                attached.Add(f.Name);
         }
         lastNative = string.Join(", ", attached);
+    }
+
+    static Func<long[], long> Wrap(string p_export, int p_arity)
+    {
+        Func<long[], long> call;
+        switch (p_arity)
+        {
+            case 0: call = a => Call0(p_export); break;
+            case 1: call = a => Call1(p_export, a[0]); break;
+            case 2: call = a => Call2(p_export, a[0], a[1]); break;
+            default: call = a => Call3(p_export, a[0], a[1], a[2]); break;
+        }
+        return a =>
+        {
+            try
+            {
+                return call(a);
+            }
+            catch (JSException e)
+            {
+                string message = e.Message.StartsWith("Error: ") ? e.Message.Substring(7) : e.Message;
+                // the browser's stack is shorter than the VM's: the call
+                // (which changes nothing outside) runs again in the VM
+                if (message == "celeste-wasm: stack")
+                    throw new VM.NativeUnavailable();
+                throw new Exception(message);
+            }
+        };
     }
 
     // Puts a module where require() finds it (the in-memory file system).

@@ -24,9 +24,11 @@ namespace lightningUnit
         public int JitCalls;
         public bool JitFailed;
         // The function compiled ahead to native code (the playground's wasm
-        // module, see WasmBackend), for calls whose arguments are all
-        // integers: takes them first argument first, returns the result.
-        public System.Func<long[], long> Native;
+        // module, see WasmBackend): one entry per mix of argument types, at
+        // the index whose bit a is set when argument a is a float (null where
+        // there is no such variant). Each takes the arguments first argument
+        // first, a float as its bits, and returns the result the same way.
+        public NativeCall[] Natives;
         public int JitVersion;
 
         // Called when the body changes (module relocation), so a compiled
@@ -98,5 +100,11 @@ namespace lightningUnit
         {
             return Name.GetHashCode() + Module.GetHashCode();
         }
+    }
+
+    public class NativeCall
+    {
+        public System.Func<long[], long> Call;
+        public bool FloatResult;
     }
 }

@@ -1,5 +1,6 @@
 // Funções que o backend ainda deixa de fora: check.py confere que elas não
-// aparecem no módulo, e que as outras continuam certas.
+// aparecem no módulo com o nome inteiro (real só entra como real$f_f, a
+// variante com um float), e que as outras continuam certas.
 // confere: dobro(21)
 // fora: texto
 // fora: chama_texto

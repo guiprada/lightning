@@ -368,5 +368,12 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   argumentos são inteiros (`FunctionUnit.Native`). No runtime do playground,
   `fib(25)` de 700 para 15 ms. Recursão funda demais para o navegador volta
   para a VM. A barra mostra o que foi para o wasm, e uma caixa desliga.
-- Próximo: valores com etiqueta no wasm (para strings, floats, tabelas); no
-  JIT, compilar menos código nas funções grandes.
+- 31/12: aba IDE do playground, com imagem (definições e estado das
+  variáveis entre as rodadas), salva no navegador e em arquivo.
+- 31/12: floats no wasm: cada função vira uma variante por mistura de tipos de
+  argumento (até 3 parâmetros), com `f64` por dentro, e a VM escolhe a variante
+  pelos tipos da chamada (`FunctionUnit.Natives`). `math.pi`, `math.e` e
+  `math.sqroot` entram quando a tabela `math` não pode mudar. Mandelbrot de
+  80 por 40 no runtime do playground: 1672 ms na VM, 85 ms no wasm.
+- Próximo: textos e tabelas no wasm, chamando a VM por imports; no JIT,
+  compilar menos código nas funções grandes.

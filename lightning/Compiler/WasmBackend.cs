@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 
 using lightningChunk;
@@ -9,21 +8,33 @@ using lightningVM;
 
 namespace lightningCompiler
 {
-    // First step of a WebAssembly backend: turns the functions of a program
-    // that work only with integers into a .wasm module, one exported wasm
-    // function per Celeste function, with i64 parameters and result. The
-    // browser (or any wasm engine) then compiles them to machine code.
+    // A WebAssembly backend: turns the functions of a program that work with
+    // numbers into a .wasm module, which the browser (or any wasm engine)
+    // compiles to machine code.
     //
-    // What a function may use for now: integer constants, its parameters and
-    // local variables, + - * / (integer division, which traps on zero, where
-    // the VM raises an error) and the immediate forms, comparisons, not, and,
-    // or, if/while/for (any jumps), calls to other functions of the module by
-    // their global name, and return of an integer. Anything else (strings,
-    // floats, tables, closures, globals other than the module's functions, a
-    // function that can end without returning a value) leaves that function
-    // out, and also every function that calls it. Values carry no type tag:
-    // the module trusts that only integers come in, which is what a caller
-    // that knows the types (the playground, a typed front end) passes.
+    // Each function is compiled once for every mix of integer and float
+    // arguments that works (a variant; up to 3 parameters, so at most 8
+    // variants): the parameter types are fixed, and the types of everything
+    // else follow from them, as Celeste never mixes integers and floats in an
+    // operation. A variant whose code would need a mix (where the VM raises
+    // an error) is left out, and so is one that uses anything else: strings,
+    // tables, closures, globals other than the module's functions and
+    // math.pi, math.e and math.sqroot, or a path that ends without returning
+    // a value. A function with no variant left is reported as left out.
+    //
+    // Values carry no type tag: the caller picks the variant by the types of
+    // the arguments it has (VM.TryNative). The variant with integer
+    // parameters and an integer result is exported under the function's own
+    // name, with i64 parameters and result. Every other variant is exported as
+    // name$<parameters>_<result>, one letter per type (i for an integer, f
+    // for a float), also with i64 parameters and result: a float travels as
+    // its bits (f64.reinterpret), so callers need only one kind of call.
+    //
+    // What the code may use: number constants, its parameters and local
+    // variables (integers, floats or booleans), + - * / (integer division
+    // traps on zero, where the VM raises an error) and their immediate forms,
+    // comparisons, not, and, or, if/while/for (any jumps), and calls to
+    // other functions of the module by their global name.
     //
     // Control flow goes through a dispatch loop over the function's basic
     // blocks (block i's code follows the i-th nested `block`, a `br_table`
@@ -31,24 +42,66 @@ namespace lightningCompiler
     // straight runs compiled as plain wasm code.
     public static class WasmBackend
     {
+        public class Variant
+        {
+            public string Function;
+            public string Parameters; // one letter per parameter, i or f
+            public char Result;       // i, f
+            public string Export;
+        }
+
         public class Result
         {
             public byte[] Module;
+            // the exported names, every variant's
             public List<string> Exported = new List<string>();
+            public List<Variant> Variants = new List<Variant>();
+            // functions with no variant, and why the all-integer one failed
             public Dictionary<string, string> Skipped = new Dictionary<string, string>();
         }
 
-        enum T { I64, I32, Callee }
+        enum T { I64, I32, F64, Callee }
+
+        const int MaxTypedArity = 3;
+
+        class Candidate
+        {
+            public string Name;
+            public FunctionUnit Function;
+            public int Mask; // bit a set: parameter a is a float
+            public T Result = T.I64;
+            public string Key => Name + "#" + Mask;
+            public string Parameters
+            {
+                get
+                {
+                    StringBuilder s = new StringBuilder();
+                    for (int a = 0; a < Function.Arity; a++)
+                        s.Append((Mask & (1 << a)) != 0 ? 'f' : 'i');
+                    return s.ToString();
+                }
+            }
+        }
+
+        // what a variant's code turned out to return, when it differs from
+        // the guess it was compiled with
+        class Outcome
+        {
+            public byte[] Body;
+            public string Reason;
+            public T? Returns; // set when the body returns another type
+        }
 
         public static Result Compile(Chunk p_chunk)
         {
             Result result = new Result();
-            // the program's functions, by the global name they are declared to
             Dictionary<string, FunctionUnit> functions = new Dictionary<string, FunctionUnit>();
+            List<FunctionUnit> every_function = new List<FunctionUnit>();
             foreach (Unit d in p_chunk.GetData)
                 if (d.UnitType == UnitType.Function)
                 {
                     FunctionUnit f = (FunctionUnit)d.heapUnitValue;
+                    every_function.Add(f);
                     if (!functions.ContainsKey(f.Name))
                         functions[f.Name] = f;
                 }
@@ -58,77 +111,113 @@ namespace lightningCompiler
 
             // a global that is assigned somewhere may not hold the function
             HashSet<int> assigned = new HashSet<int>();
-            void Assigned(List<Instruction> p_body)
-            {
-                foreach (Instruction ins in p_body)
+            List<List<Instruction>> bodies_all = new List<List<Instruction>> { p_chunk.Body };
+            foreach (FunctionUnit f in every_function) bodies_all.Add(f.Body);
+            foreach (List<Instruction> body in bodies_all)
+                foreach (Instruction ins in body)
                     if (ins.opCode == OpCode.ASSIGN_GLOBAL)
                         assigned.Add(ins.opA);
-            }
-            Assigned(p_chunk.Body);
-            foreach (FunctionUnit f in functions.Values)
-                Assigned(f.Body);
 
-            // drop functions until every one left compiles
+            // math.pi, math.e and math.sqroot are known only if the math
+            // table can not change: every use reads a field by its name right
+            // away, and no code that comes later (eval, require) runs
+            bool floats = typeof(Float) == typeof(double);
+            bool math = floats;
+            foreach (List<Instruction> body in bodies_all)
+                for (int pc = 0; pc < body.Count && math; pc++)
+                {
+                    Instruction ins = body[pc];
+                    if (ins.opCode != OpCode.LOAD_GLOBAL || !global_names.TryGetValue(ins.opA, out string g))
+                        continue;
+                    if (g == "eval" || g == "require")
+                        math = false;
+                    else if (g == "math")
+                    {
+                        if (assigned.Contains(ins.opA) || pc + 2 >= body.Count ||
+                            body[pc + 1].opCode != OpCode.LOAD_DATA || p_chunk.GetData[body[pc + 1].opA].UnitType != UnitType.String ||
+                            body[pc + 2].opCode != OpCode.GET || body[pc + 2].opA != 1)
+                            math = false;
+                    }
+                }
+
+            // the candidates: every mix of parameter types
             List<string> names = new List<string>(functions.Keys);
             names.Sort(StringComparer.Ordinal);
-            HashSet<string> ok = new HashSet<string>(names);
+            List<Candidate> alive = new List<Candidate>();
+            foreach (string n in names)
+            {
+                FunctionUnit f = functions[n];
+                int masks = f.Arity <= MaxTypedArity && floats ? 1 << f.Arity : 1;
+                for (int m = 0; m < masks; m++)
+                    alive.Add(new Candidate { Name = n, Function = f, Mask = m });
+            }
+
+            // drop candidates (and fix result types) until every one left compiles
             Dictionary<string, byte[]> bodies = new Dictionary<string, byte[]>();
+            Dictionary<string, string> first_reason = new Dictionary<string, string>();
             bool changed = true;
             while (changed)
             {
                 changed = false;
                 bodies.Clear();
-                List<string> order = new List<string>();
-                foreach (string n in names)
-                    if (ok.Contains(n)) order.Add(n);
+                Dictionary<string, Candidate> by_key = new Dictionary<string, Candidate>();
                 Dictionary<string, int> index = new Dictionary<string, int>();
-                for (int i = 0; i < order.Count; i++) index[order[i]] = i;
-                foreach (string n in order)
+                for (int i = 0; i < alive.Count; i++) { by_key[alive[i].Key] = alive[i]; index[alive[i].Key] = i; }
+                foreach (Candidate c in alive)
                 {
-                    string reason;
-                    byte[] body = Function(functions[n], p_chunk.GetData, global_names, assigned, index, functions, out reason);
-                    if (body == null)
+                    Outcome o = Function(c, p_chunk.GetData, global_names, assigned, index, by_key, floats, math);
+                    if (o.Body != null)
                     {
-                        ok.Remove(n);
-                        result.Skipped[n] = reason;
-                        changed = true;
-                        break;
+                        bodies[c.Key] = o.Body;
+                        continue;
                     }
-                    bodies[n] = body;
+                    if (o.Returns != null && c.Result == T.I64 && o.Returns == T.F64)
+                        c.Result = T.F64; // compile it again, and its callers
+                    else
+                    {
+                        alive.Remove(c);
+                        if (c.Mask == 0 && !first_reason.ContainsKey(c.Name))
+                            first_reason[c.Name] = o.Reason;
+                    }
+                    changed = true;
+                    break;
                 }
             }
-            List<string> final_order = new List<string>();
+
+            HashSet<string> with_variant = new HashSet<string>();
+            foreach (Candidate c in alive)
+            {
+                with_variant.Add(c.Name);
+                char r = c.Result == T.F64 ? 'f' : 'i';
+                string export = c.Mask == 0 && r == 'i' ? c.Name : c.Name + "$" + c.Parameters + "_" + r;
+                result.Variants.Add(new Variant { Function = c.Name, Parameters = c.Parameters, Result = r, Export = export });
+                result.Exported.Add(export);
+            }
             foreach (string n in names)
-                if (ok.Contains(n)) final_order.Add(n);
-            result.Exported = final_order;
-            result.Module = Module(final_order, functions, bodies);
+                if (!with_variant.Contains(n))
+                    result.Skipped[n] = first_reason.TryGetValue(n, out string why) ? why : "no variant";
+            result.Module = Module(alive, bodies);
             return result;
         }
 
-        // ---- one function
+        // ---- one variant
 
-        static byte[] Function(FunctionUnit p_function, List<Unit> p_data, Dictionary<int, string> p_globals,
-            HashSet<int> p_assigned, Dictionary<string, int> p_index, Dictionary<string, FunctionUnit> p_functions, out string p_reason)
+        static Outcome Function(Candidate p_candidate, List<Unit> p_data, Dictionary<int, string> p_globals,
+            HashSet<int> p_assigned, Dictionary<string, int> p_index, Dictionary<string, Candidate> p_candidates, bool p_floats, bool p_math)
         {
-            string reason = null;
-            byte[] built = FunctionBody(p_function, p_data, p_globals, p_assigned, p_index, p_functions, ref reason);
-            p_reason = reason;
-            return built;
-        }
-
-        static byte[] FunctionBody(FunctionUnit p_function, List<Unit> p_data, Dictionary<int, string> p_globals,
-            HashSet<int> p_assigned, Dictionary<string, int> p_index, Dictionary<string, FunctionUnit> p_functions, ref string p_reason_ref)
-        {
-            string p_reason = null;
-            List<string> callees = new List<string>(); // pending callees, by name
-            List<Instruction> body = p_function.Body;
+            Outcome outcome = new Outcome();
+            FunctionUnit function = p_candidate.Function;
+            List<Instruction> body = function.Body;
+            Outcome Fail(string p_why) { outcome.Body = null; outcome.Reason = p_why; return outcome; }
             foreach (Instruction i in body)
-                if (i.opCode == OpCode.CLOSE_CLOSURE) { p_reason = "closure"; { p_reason_ref = p_reason; return null; } }
+                if (i.opCode == OpCode.CLOSE_CLOSURE) return Fail("closure");
             string why = null;
             Jit.Scope[][] states = Jit.Analyse(body, ref why);
-            if (states == null) { p_reason = why ?? "control flow"; { p_reason_ref = p_reason; return null; } }
+            if (states == null) return Fail(why ?? "control flow");
             int n = body.Count;
-            int arity = p_function.Arity;
+            int arity = function.Arity;
+            T result_type = p_candidate.Result;
+            T? returned_other = null;
 
             // basic blocks: a block starts at 0, at every jump target and after
             // every jump or return
@@ -155,61 +244,42 @@ namespace lightningCompiler
             }
             int k = block_starts.Count;
 
-            // locals: params first (i64), then one i64 per variable, then
-            // scratch: $pc (i32), a condition (i32), call shuffling (i64)
+            // locals: the parameters, then the variables (numbered as they are
+            // declared), then the scratch ones, which are numbered at the end
+            // and written as fixed 5-byte LEBs to be patched
             Dictionary<long, int> locals = new Dictionary<long, int>();
-            int next_local = arity;
-            int declared_params = 0;
-            int Local(Jit.Scope[] p_state, int p_index, int p_shift)
+            List<T> local_types = new List<T>();
+            for (int a = 0; a < arity; a++)
+                local_types.Add((p_candidate.Mask & (1 << a)) != 0 ? T.F64 : T.I64);
+            long Key(Jit.Scope[] p_state, int p_index, int p_shift)
             {
                 int id = p_state[p_state.Length - 1 - p_shift].id;
-                long key = ((long)id << 16) | (uint)p_index;
-                if (!locals.TryGetValue(key, out int l))
-                {
-                    l = next_local++;
-                    locals[key] = l;
-                }
-                return l;
+                return ((long)id << 16) | (uint)p_index;
             }
+            int declared_params = 0;
+
             List<byte> code = new List<byte>();
             List<T> stack = new List<T>();
-            int pc_local = -1, cond_local = -1;
-            List<int> scratch = new List<int>(); // i64 scratch for calls
-            // placeholders: the scratch local numbers are known only at the
-            // end, so they are written as fixed 5-byte LEBs and patched
-            List<(int at, int which)> patches = new List<(int, int)>();
-            const int PC = -1, COND = -2;
-            void LocalRef(byte p_op, int p_which)
+            List<string> slot_names = new List<string>();
+            List<T> slot_types = new List<T>();
+            List<(int at, int slot)> patches = new List<(int, int)>();
+            void SlotRef(byte p_op, string p_name, T p_type)
             {
+                int s = slot_names.IndexOf(p_name);
+                if (s < 0) { s = slot_names.Count; slot_names.Add(p_name); slot_types.Add(p_type); }
                 code.Add(p_op);
-                if (p_which >= 0) { Leb(code, (uint)p_which); return; }
-                patches.Add((code.Count, p_which));
+                patches.Add((code.Count, s));
                 code.AddRange(new byte[] { 0x80, 0x80, 0x80, 0x80, 0x00 });
             }
-            int Scratch(int p_i)
-            {
-                while (scratch.Count <= p_i) scratch.Add(-100 - scratch.Count);
-                return -100 - p_i;
-            }
-            void ScratchRef(byte p_op, int p_i)
-            {
-                code.Add(p_op);
-                patches.Add((code.Count, Scratch(p_i)));
-                code.AddRange(new byte[] { 0x80, 0x80, 0x80, 0x80, 0x00 });
-            }
+            void Pc(byte p_op) => SlotRef(p_op, "pc", T.I32);
+            void Cond(byte p_op) => SlotRef(p_op, "cond", T.I32);
+            void Scratch(byte p_op, T p_type, int p_i) => SlotRef(p_op, "s" + p_type + ":" + p_i, p_type);
+            void CarryRef(byte p_op, int p_depth, T p_type) => SlotRef(p_op, "c" + p_type + ":" + p_depth, p_type);
+
             // a value that crosses into another block (as `a and b` leaves its
             // result for the jump after it) goes through a carry local: one per
             // stack depth and type
             List<T>[] entry = new List<T>[k];
-            int carry64 = 0, carry32 = 0;
-            void CarryRef(byte p_op, int p_depth, T p_type)
-            {
-                code.Add(p_op);
-                if (p_type == T.I64) carry64 = Math.Max(carry64, p_depth + 1); else carry32 = Math.Max(carry32, p_depth + 1);
-                patches.Add((code.Count, -200 - (p_depth * 2 + (p_type == T.I32 ? 1 : 0))));
-                code.AddRange(new byte[] { 0x80, 0x80, 0x80, 0x80, 0x00 });
-            }
-            // leaves the block towards p_blocks with what is on the stack
             bool Carry(params int[] p_blocks)
             {
                 foreach (T t in stack)
@@ -232,16 +302,25 @@ namespace lightningCompiler
                 for (int i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
                 return true;
             }
+            T Top() => stack.Count == 0 ? T.Callee : stack[stack.Count - 1];
             bool Pop(T p_type)
             {
                 if (stack.Count == 0 || stack[stack.Count - 1] != p_type) return false;
                 stack.RemoveAt(stack.Count - 1);
                 return true;
             }
+            bool PopNumber(out T p_type)
+            {
+                p_type = Top();
+                if (p_type != T.I64 && p_type != T.F64) return false;
+                stack.RemoveAt(stack.Count - 1);
+                return true;
+            }
+            List<string> callees = new List<string>(); // pending callees: a function's name, or math.<field>
 
             code.Add(0x03); code.Add(0x40); // loop $dispatch
             for (int b = k - 1; b >= 0; b--) { code.Add(0x02); code.Add(0x40); } // block x k
-            LocalRef(0x20, PC); // local.get $pc
+            Pc(0x20); // local.get $pc
             code.Add(0x0E); Leb(code, (uint)k); // br_table
             for (int b = 0; b < k; b++) Leb(code, (uint)b);
             Leb(code, (uint)(k - 1));
@@ -252,7 +331,7 @@ namespace lightningCompiler
                 int first = block_starts[b];
                 int last = b + 1 < k ? block_starts[b + 1] - 1 : n - 1;
                 int depth_to_loop = k - 1 - b; // br depth of the dispatch loop from here
-                if (stack.Count != 0) { p_reason = "value across a jump"; { p_reason_ref = p_reason; return null; } }
+                if (stack.Count != 0) return Fail("value across a jump");
                 if (entry[b] == null) entry[b] = new List<T>();
                 for (int d = 0; d < entry[b].Count; d++)
                 {
@@ -264,15 +343,45 @@ namespace lightningCompiler
                 {
                     Instruction ins = body[pc];
                     if (states[pc] == null) continue;
-                    void Goto(int p_target)
+                    string reason = null;
+                    bool Goto(int p_target)
                     {
-                        if (p_target >= n) { p_reason = "jump out"; return; }
-                        if (!Carry(block_of[p_target])) { p_reason = "values across a jump"; return; }
-                        if (block_of[p_target] == b + 1 && pc == last) return; // falls through
+                        if (p_target >= n) { reason = "jump out"; return false; }
+                        if (!Carry(block_of[p_target])) { reason = "values across a jump"; return false; }
+                        if (block_of[p_target] == b + 1 && pc == last) return true; // falls through
                         code.Add(0x41); Sleb(code, block_of[p_target]); // i32.const
-                        LocalRef(0x21, PC);
+                        Pc(0x21);
                         code.Add(0x0C); Leb(code, (uint)depth_to_loop); // br $dispatch
+                        return true;
                     }
+                    bool Arith(byte p_i64, byte p_f64)
+                    {
+                        if (!PopNumber(out T b_type) || !Pop(b_type)) { reason = ins.opCode + " of a mix of types"; return false; }
+                        code.Add(b_type == T.I64 ? p_i64 : p_f64); stack.Add(b_type);
+                        return true;
+                    }
+                    bool Compare(byte p_i64, byte p_f64, byte p_i32)
+                    {
+                        T t = Top();
+                        if (t == T.I32 && p_i32 != 0)
+                        {
+                            if (!Pop(T.I32) || !Pop(T.I32)) { reason = ins.opCode + " of a mix of types"; return false; }
+                            code.Add(p_i32); stack.Add(T.I32);
+                            return true;
+                        }
+                        if (!PopNumber(out t) || !Pop(t)) { reason = ins.opCode + " of a mix of types"; return false; }
+                        code.Add(t == T.I64 ? p_i64 : p_f64); stack.Add(T.I32);
+                        return true;
+                    }
+                    bool Immediate(byte p_op, bool p_compare)
+                    {
+                        // the immediate is an integer: a float here is a mix
+                        if (!Pop(T.I64)) { reason = ins.opCode + " of a non-integer"; return false; }
+                        code.Add(0x42); Sleb(code, ins.opA); code.Add(p_op);
+                        stack.Add(p_compare ? T.I32 : T.I64);
+                        return true;
+                    }
+                    bool ok = true;
                     switch (ins.opCode)
                     {
                         case OpCode.OPEN_ENV:
@@ -282,100 +391,145 @@ namespace lightningCompiler
                         case OpCode.DECLARE_VARIABLE:
                             {
                                 Jit.Scope[] after = states[pc + 1];
-                                int l = Local(after, after[after.Length - 1].count - 1, 0);
+                                long key = Key(after, after[after.Length - 1].count - 1, 0);
                                 if (declared_params < arity && stack.Count == 0)
                                 {
                                     // the prologue: the k-th declaration takes the k-th argument
-                                    locals.Remove(((long)after[after.Length - 1].id << 16) | (uint)(after[after.Length - 1].count - 1));
-                                    next_local--;
-                                    locals[((long)after[after.Length - 1].id << 16) | (uint)(after[after.Length - 1].count - 1)] = declared_params;
+                                    locals[key] = declared_params;
                                     declared_params++;
                                     break;
                                 }
-                                if (!Pop(T.I64)) { p_reason = "declared value is not an integer"; { p_reason_ref = p_reason; return null; } }
+                                T t = Top();
+                                if (t != T.I64 && t != T.F64 && t != T.I32) { reason = "declared value"; ok = false; break; }
+                                stack.RemoveAt(stack.Count - 1);
+                                if (!locals.TryGetValue(key, out int l))
+                                {
+                                    l = local_types.Count;
+                                    local_types.Add(t);
+                                    locals[key] = l;
+                                }
+                                else if (local_types[l] != t) { reason = "variable changes type"; ok = false; break; }
                                 code.Add(0x21); Leb(code, (uint)l); // local.set
                                 break;
                             }
                         case OpCode.LOAD_VARIABLE:
-                            code.Add(0x20); Leb(code, (uint)Local(states[pc], ins.opA, ins.opB));
-                            stack.Add(T.I64);
-                            break;
+                            {
+                                if (!locals.TryGetValue(Key(states[pc], ins.opA, ins.opB), out int l)) { reason = "variable read before its declaration"; ok = false; break; }
+                                code.Add(0x20); Leb(code, (uint)l);
+                                stack.Add(local_types[l]);
+                                break;
+                            }
                         case OpCode.ASSIGN_VARIABLE:
                             {
-                                int l = Local(states[pc], ins.opA, ins.opB);
-                                if (!Pop(T.I64)) { p_reason = "assigned value is not an integer"; { p_reason_ref = p_reason; return null; } }
-                                switch (ins.opC)
+                                if (!locals.TryGetValue(Key(states[pc], ins.opA, ins.opB), out int l)) { reason = "variable assigned before its declaration"; ok = false; break; }
+                                T t = local_types[l];
+                                if (!Pop(t)) { reason = "variable changes type"; ok = false; break; }
+                                if (ins.opC != VM.ASSIGN)
                                 {
-                                    case VM.ASSIGN: break;
-                                    case VM.ADDITION_ASSIGN: ScratchRef(0x21, 0); code.Add(0x20); Leb(code, (uint)l); ScratchRef(0x20, 0); code.Add(0x7C); break;
-                                    case VM.SUBTRACTION_ASSIGN: ScratchRef(0x21, 0); code.Add(0x20); Leb(code, (uint)l); ScratchRef(0x20, 0); code.Add(0x7D); break;
-                                    case VM.MULTIPLICATION_ASSIGN: ScratchRef(0x21, 0); code.Add(0x20); Leb(code, (uint)l); ScratchRef(0x20, 0); code.Add(0x7E); break;
-                                    case VM.DIVISION_ASSIGN: ScratchRef(0x21, 0); code.Add(0x20); Leb(code, (uint)l); ScratchRef(0x20, 0); code.Add(0x7F); break;
-                                    default: p_reason = "assign operator"; { p_reason_ref = p_reason; return null; }
+                                    if (t == T.I32) { reason = "assign operator on a boolean"; ok = false; break; }
+                                    byte op;
+                                    switch (ins.opC)
+                                    {
+                                        case VM.ADDITION_ASSIGN: op = t == T.I64 ? (byte)0x7C : (byte)0xA0; break;
+                                        case VM.SUBTRACTION_ASSIGN: op = t == T.I64 ? (byte)0x7D : (byte)0xA1; break;
+                                        case VM.MULTIPLICATION_ASSIGN: op = t == T.I64 ? (byte)0x7E : (byte)0xA2; break;
+                                        case VM.DIVISION_ASSIGN: op = t == T.I64 ? (byte)0x7F : (byte)0xA3; break;
+                                        default: reason = "assign operator"; ok = false; op = 0; break;
+                                    }
+                                    if (!ok) break;
+                                    Scratch(0x21, t, 0); code.Add(0x20); Leb(code, (uint)l); Scratch(0x20, t, 0); code.Add(op);
                                 }
                                 code.Add(0x22); Leb(code, (uint)l); // local.tee
-                                stack.Add(T.I64);
+                                stack.Add(t);
                                 break;
                             }
                         case OpCode.LOAD_DATA:
                             {
                                 Unit v = p_data[ins.opA];
-                                if (!v.IsInteger) { p_reason = "constant of type " + v.UnitType; { p_reason_ref = p_reason; return null; } }
-                                code.Add(0x42); Sleb(code, v.integerValue); // i64.const
-                                stack.Add(T.I64);
+                                if (v.IsInteger) { code.Add(0x42); Sleb(code, v.integerValue); stack.Add(T.I64); }
+                                else if (v.IsFloat && p_floats) { code.Add(0x44); F64(code, v.floatValue); stack.Add(T.F64); }
+                                else { reason = "constant of type " + v.UnitType; ok = false; }
                                 break;
                             }
                         case OpCode.LOAD_TRUE: code.Add(0x41); Sleb(code, 1); stack.Add(T.I32); break;
                         case OpCode.LOAD_FALSE: code.Add(0x41); Sleb(code, 0); stack.Add(T.I32); break;
                         case OpCode.POP:
-                            if (stack.Count == 0) { p_reason = "pop of nothing"; { p_reason_ref = p_reason; return null; } }
-                            if (stack[stack.Count - 1] != T.Callee) code.Add(0x1A); // drop
+                            if (stack.Count == 0) { reason = "pop of nothing"; ok = false; break; }
+                            if (Top() == T.Callee) { reason = "unused function"; ok = false; break; }
+                            code.Add(0x1A); // drop
                             stack.RemoveAt(stack.Count - 1);
                             break;
                         case OpCode.DUP:
-                            if (!Pop(T.I64)) { p_reason = "dup"; { p_reason_ref = p_reason; return null; } }
-                            ScratchRef(0x22, 0); ScratchRef(0x20, 0);
-                            stack.Add(T.I64); stack.Add(T.I64);
-                            break;
-                        case OpCode.ADD: if (!Binary(0x7C)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.SUBTRACT: if (!Binary(0x7D)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.MULTIPLY: if (!Binary(0x7E)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.DIVIDE: if (!Binary(0x7F)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.EQUALS: if (!Compare(0x51)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.NOT_EQUALS: if (!Compare(0x52)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.LESS: if (!Compare(0x53)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.GREATER: if (!Compare(0x55)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.LESS_EQUALS: if (!Compare(0x57)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.GREATER_EQUALS: if (!Compare(0x59)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.ADD_IMMEDIATE: if (!Immediate(0x7C, false)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.SUBTRACT_IMMEDIATE: if (!Immediate(0x7D, false)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.MULTIPLY_IMMEDIATE: if (!Immediate(0x7E, false)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.EQUALS_IMMEDIATE: if (!Immediate(0x51, true)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.NOT_EQUALS_IMMEDIATE: if (!Immediate(0x52, true)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.LESS_IMMEDIATE: if (!Immediate(0x53, true)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.GREATER_IMMEDIATE: if (!Immediate(0x55, true)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.LESS_EQUALS_IMMEDIATE: if (!Immediate(0x57, true)) { p_reason_ref = p_reason; return null; } break;
-                        case OpCode.GREATER_EQUALS_IMMEDIATE: if (!Immediate(0x59, true)) { p_reason_ref = p_reason; return null; } break;
+                            {
+                                T t = Top();
+                                if (t != T.I64 && t != T.F64 && t != T.I32) { reason = "dup"; ok = false; break; }
+                                Scratch(0x22, t, 0); Scratch(0x20, t, 0);
+                                stack.Add(t);
+                                break;
+                            }
+                        case OpCode.ADD: ok = Arith(0x7C, 0xA0); break;
+                        case OpCode.SUBTRACT: ok = Arith(0x7D, 0xA1); break;
+                        case OpCode.MULTIPLY: ok = Arith(0x7E, 0xA2); break;
+                        case OpCode.DIVIDE: ok = Arith(0x7F, 0xA3); break;
+                        case OpCode.EQUALS: ok = Compare(0x51, 0x61, 0x46); break;
+                        case OpCode.NOT_EQUALS: ok = Compare(0x52, 0x62, 0x47); break;
+                        case OpCode.LESS: ok = Compare(0x53, 0x63, 0); break;
+                        case OpCode.GREATER: ok = Compare(0x55, 0x64, 0); break;
+                        case OpCode.LESS_EQUALS: ok = Compare(0x57, 0x65, 0); break;
+                        case OpCode.GREATER_EQUALS: ok = Compare(0x59, 0x66, 0); break;
+                        case OpCode.ADD_IMMEDIATE: ok = Immediate(0x7C, false); break;
+                        case OpCode.SUBTRACT_IMMEDIATE: ok = Immediate(0x7D, false); break;
+                        case OpCode.MULTIPLY_IMMEDIATE: ok = Immediate(0x7E, false); break;
+                        case OpCode.EQUALS_IMMEDIATE: ok = Immediate(0x51, true); break;
+                        case OpCode.NOT_EQUALS_IMMEDIATE: ok = Immediate(0x52, true); break;
+                        case OpCode.LESS_IMMEDIATE: ok = Immediate(0x53, true); break;
+                        case OpCode.GREATER_IMMEDIATE: ok = Immediate(0x55, true); break;
+                        case OpCode.LESS_EQUALS_IMMEDIATE: ok = Immediate(0x57, true); break;
+                        case OpCode.GREATER_EQUALS_IMMEDIATE: ok = Immediate(0x59, true); break;
                         case OpCode.NEGATE:
-                            if (!Pop(T.I64)) { p_reason = "negate"; { p_reason_ref = p_reason; return null; } }
-                            ScratchRef(0x21, 0); code.Add(0x42); Sleb(code, 0); ScratchRef(0x20, 0); code.Add(0x7D);
-                            stack.Add(T.I64);
-                            break;
+                            {
+                                if (!PopNumber(out T t)) { reason = "negate"; ok = false; break; }
+                                if (t == T.I64) { Scratch(0x21, t, 0); code.Add(0x42); Sleb(code, 0); Scratch(0x20, t, 0); code.Add(0x7D); }
+                                else code.Add(0x9A); // f64.neg
+                                stack.Add(t);
+                                break;
+                            }
                         case OpCode.NOT:
-                            if (!Pop(T.I32)) { p_reason = "not of a non-boolean"; { p_reason_ref = p_reason; return null; } }
+                            if (!Pop(T.I32)) { reason = "not of a non-boolean"; ok = false; break; }
                             code.Add(0x45); stack.Add(T.I32); // i32.eqz
                             break;
                         case OpCode.AND:
                         case OpCode.OR:
-                            if (!Pop(T.I32) || !Pop(T.I32)) { p_reason = "and/or of non-booleans"; { p_reason_ref = p_reason; return null; } }
+                            if (!Pop(T.I32) || !Pop(T.I32)) { reason = "and/or of non-booleans"; ok = false; break; }
                             code.Add(ins.opCode == OpCode.AND ? (byte)0x71 : (byte)0x72); stack.Add(T.I32);
                             break;
                         case OpCode.LOAD_GLOBAL:
                             {
-                                if (!p_globals.TryGetValue(ins.opA, out string name) || !p_index.ContainsKey(name) || p_assigned.Contains(ins.opA))
+                                p_globals.TryGetValue(ins.opA, out string name);
+                                if (name == "math" && p_math)
                                 {
-                                    p_reason = "global " + (name ?? ("#" + ins.opA));
-                                    { p_reason_ref = p_reason; return null; }
+                                    // LOAD_DATA "<field>", GET 1 follow (checked before)
+                                    string field = p_data[body[pc + 1].opA].ToString();
+                                    if (states[pc + 1] == null || states[pc + 2] == null || block_of[pc + 2] != b) { reason = "math"; ok = false; break; }
+                                    pc += 2;
+                                    if (field == "pi" || field == "e")
+                                    {
+                                        code.Add(0x44); F64(code, field == "pi" ? Math.PI : Math.E);
+                                        stack.Add(T.F64);
+                                    }
+                                    else if (field == "sqroot")
+                                    {
+                                        callees.Add("math." + field);
+                                        stack.Add(T.Callee);
+                                    }
+                                    else { reason = "math." + field; ok = false; }
+                                    break;
+                                }
+                                if (name == null || p_assigned.Contains(ins.opA) || !HasAny(p_candidates, name))
+                                {
+                                    reason = "global " + (name ?? ("#" + ins.opA));
+                                    ok = false;
+                                    break;
                                 }
                                 callees.Add(name);
                                 stack.Add(T.Callee);
@@ -383,170 +537,235 @@ namespace lightningCompiler
                             }
                         case OpCode.CALL:
                             {
-                                if (!Pop(T.Callee)) { p_reason = "call of a value"; { p_reason_ref = p_reason; return null; } }
+                                if (!Pop(T.Callee)) { reason = "call of a value"; ok = false; break; }
                                 string name = callees[callees.Count - 1];
                                 callees.RemoveAt(callees.Count - 1);
-                                FunctionUnit callee = p_functions[name];
+                                if (name == "math.sqroot")
+                                {
+                                    if (ins.opA != 1 && ins.opA != ChunkText.CallArgsUnknown) { reason = "argument count"; ok = false; break; }
+                                    if (!PopNumber(out T t)) { reason = "math.sqroot of a non-number"; ok = false; break; }
+                                    if (t == T.I64) code.Add(0xB9); // f64.convert_i64_s
+                                    code.Add(0x9F); // f64.sqrt
+                                    stack.Add(T.F64);
+                                    break;
+                                }
+                                FunctionUnit callee = null;
+                                foreach (Candidate c in p_candidates.Values)
+                                    if (c.Name == name) { callee = c.Function; break; }
                                 int argc = ins.opA == ChunkText.CallArgsUnknown ? callee.Arity : ins.opA;
-                                if (argc != callee.Arity) { p_reason = "argument count"; { p_reason_ref = p_reason; return null; } }
+                                if (argc != callee.Arity) { reason = "argument count"; ok = false; break; }
+                                if (stack.Count < argc) { reason = "arguments"; ok = false; break; }
+                                // the first argument is on top
+                                int mask = 0;
+                                T[] types = new T[argc];
                                 for (int a = 0; a < argc; a++)
-                                    if (!Pop(T.I64)) { p_reason = "argument is not an integer"; { p_reason_ref = p_reason; return null; } }
-                                // the VM stack has the first argument on top;
-                                // wasm wants it first: through scratch locals
+                                {
+                                    types[a] = stack[stack.Count - 1 - a];
+                                    if (types[a] == T.F64) mask |= 1 << a;
+                                    else if (types[a] != T.I64) { reason = "argument is not a number"; ok = false; break; }
+                                }
+                                if (!ok) break;
+                                if (!p_candidates.TryGetValue(name + "#" + mask, out Candidate target)) { reason = "no variant of " + name + " for these types"; ok = false; break; }
+                                stack.RemoveRange(stack.Count - argc, argc);
+                                // wasm wants the first argument first: through scratch locals
                                 if (argc > 1)
                                 {
-                                    for (int a = 0; a < argc; a++) ScratchRef(0x21, a);
-                                    for (int a = 0; a < argc; a++) ScratchRef(0x20, a);
+                                    for (int a = 0; a < argc; a++) Scratch(0x21, types[a], a);
+                                    for (int a = 0; a < argc; a++) Scratch(0x20, types[a], a);
                                 }
-                                code.Add(0x10); Leb(code, (uint)p_index[name]); // call
-                                stack.Add(T.I64);
+                                code.Add(0x10); Leb(code, (uint)p_index[target.Key]); // call
+                                stack.Add(target.Result);
                                 break;
                             }
                         case OpCode.JUMP:
-                            Goto(pc + ins.opA); if (p_reason != null) { p_reason_ref = p_reason; return null; }
+                            ok = Goto(pc + ins.opA);
                             ended = true;
                             break;
                         case OpCode.JUMP_BACK:
-                            Goto(pc - ins.opA); if (p_reason != null) { p_reason_ref = p_reason; return null; }
+                            ok = Goto(pc - ins.opA);
                             ended = true;
                             break;
                         case OpCode.JUMP_IF_NOT_TRUE:
                             {
-                                if (!Pop(T.I32)) { p_reason = "condition is not a comparison"; { p_reason_ref = p_reason; return null; } }
+                                if (!Pop(T.I32)) { reason = "condition is not a boolean"; ok = false; break; }
                                 int target = pc + ins.opA, next = pc + 1;
-                                if (target >= n || next >= n) { p_reason = "jump out"; { p_reason_ref = p_reason; return null; } }
-                                LocalRef(0x21, COND);
-                                if (!Carry(block_of[target], block_of[next])) { p_reason = "values across a jump"; { p_reason_ref = p_reason; return null; } }
+                                if (target >= n || next >= n) { reason = "jump out"; ok = false; break; }
+                                Cond(0x21);
+                                if (!Carry(block_of[target], block_of[next])) { reason = "values across a jump"; ok = false; break; }
                                 code.Add(0x41); Sleb(code, block_of[target]);
                                 code.Add(0x41); Sleb(code, block_of[next]);
-                                LocalRef(0x20, COND);
+                                Cond(0x20);
                                 code.Add(0x45); // i32.eqz: not true -> target
                                 code.Add(0x1B); // select
-                                LocalRef(0x21, PC);
+                                Pc(0x21);
                                 code.Add(0x0C); Leb(code, (uint)depth_to_loop);
                                 ended = true;
                                 break;
                             }
                         case OpCode.RETURN:
-                            if (!Pop(T.I64)) { p_reason = "returns a non-integer"; { p_reason_ref = p_reason; return null; } }
-                            code.Add(0x0F); // return
-                            ended = true;
-                            break;
+                            {
+                                T t = Top();
+                                if (t != T.I64 && t != T.F64) { reason = "returns a value that is not a number"; ok = false; break; }
+                                if (t != result_type)
+                                {
+                                    // compiled as returning the other type: noted, and the
+                                    // code is wrong, so it is compiled again
+                                    if (returned_other != null && returned_other != t) { reason = "returns integers and floats"; ok = false; break; }
+                                    returned_other = t;
+                                    code.Add(0x1A); code.Add(0x00); // drop, unreachable (never run)
+                                }
+                                else
+                                    code.Add(0x0F); // return
+                                stack.RemoveAt(stack.Count - 1);
+                                ended = true;
+                                break;
+                            }
                         case OpCode.CLOSE_FUNCTION:
-                            p_reason = "can end without returning a value";
-                            { p_reason_ref = p_reason; return null; }
+                            reason = "can end without returning a value"; ok = false;
+                            break;
                         default:
-                            p_reason = ins.opCode.ToString();
-                            { p_reason_ref = p_reason; return null; }
+                            reason = ins.opCode.ToString(); ok = false;
+                            break;
                     }
-                    continue;
-                    bool Binary(byte p_op)
-                    {
-                        if (!Pop(T.I64) || !Pop(T.I64)) { p_reason = ins.opCode + " of non-integers"; return false; }
-                        code.Add(p_op); stack.Add(T.I64);
-                        return true;
-                    }
-                    bool Compare(byte p_op)
-                    {
-                        if (!Pop(T.I64) || !Pop(T.I64)) { p_reason = ins.opCode + " of non-integers"; return false; }
-                        code.Add(p_op); stack.Add(T.I32);
-                        return true;
-                    }
-                    bool Immediate(byte p_op, bool p_compare)
-                    {
-                        if (!Pop(T.I64)) { p_reason = ins.opCode + " of a non-integer"; return false; }
-                        code.Add(0x42); Sleb(code, ins.opA); code.Add(p_op);
-                        stack.Add(p_compare ? T.I32 : T.I64);
-                        return true;
-                    }
+                    if (!ok) return Fail(reason);
                 }
                 // a block that does not end in a jump falls into the next one
-                if (!ended && b + 1 < k && !Carry(b + 1)) { p_reason = "values across a jump"; { p_reason_ref = p_reason; return null; } }
+                if (!ended && b + 1 < k && !Carry(b + 1)) return Fail("values across a jump");
             }
             code.Add(0x0B); // end loop
             code.Add(0x00); // unreachable: every path returns
             code.Add(0x0B); // end function
 
-            if (declared_params != arity) { p_reason = "parameters"; { p_reason_ref = p_reason; return null; } }
-            // number the scratch locals and patch their references
-            int vars = next_local - arity;
-            pc_local = next_local;
-            cond_local = next_local + 1;
-            int first_scratch = next_local + 2;
-            foreach ((int at, int which) in patches)
+            if (declared_params != arity) return Fail("parameters");
+            if (returned_other != null)
             {
-                int value;
-                if (which == PC) value = pc_local;
-                else if (which == COND) value = cond_local;
-                else if (which <= -200)
-                {
-                    int c = -200 - which, depth = c / 2;
-                    value = (c % 2 == 0) ? first_scratch + scratch.Count + depth : first_scratch + scratch.Count + carry64 + depth;
-                }
-                else value = first_scratch + (-100 - which);
-                uint v = (uint)value;
+                // every return of the right type would have made it compile;
+                // a variant that returns both kinds is dropped by the caller
+                outcome.Reason = "returns integers and floats";
+                outcome.Returns = returned_other;
+                return outcome;
+            }
+            // number the scratch locals and patch their references
+            int first_slot = local_types.Count;
+            foreach ((int at, int slot) in patches)
+            {
+                uint v = (uint)(first_slot + slot);
                 for (int i = 0; i < 5; i++)
                 {
-                    byte b = (byte)(v & 0x7F);
+                    byte bb = (byte)(v & 0x7F);
                     v >>= 7;
-                    code[at + i] = (byte)(i < 4 ? b | 0x80 : b);
+                    code[at + i] = (byte)(i < 4 ? bb | 0x80 : bb);
                 }
             }
+            List<T> all = new List<T>();
+            for (int i = arity; i < local_types.Count; i++) all.Add(local_types[i]);
+            all.AddRange(slot_types);
+            List<(int count, T type)> runs = new List<(int, T)>();
+            foreach (T t in all)
+            {
+                if (runs.Count > 0 && runs[runs.Count - 1].type == t) runs[runs.Count - 1] = (runs[runs.Count - 1].count + 1, t);
+                else runs.Add((1, t));
+            }
             List<byte> fn = new List<byte>();
-            // locals: vars i64, $pc i32, cond i32, scratch i64
-            // locals: vars i64, $pc and cond i32, scratch i64, carries i64, carries i32
-            Leb(fn, 5);
-            Leb(fn, (uint)vars); fn.Add(0x7E);
-            Leb(fn, 2); fn.Add(0x7F);
-            Leb(fn, (uint)scratch.Count); fn.Add(0x7E);
-            Leb(fn, (uint)carry64); fn.Add(0x7E);
-            Leb(fn, (uint)carry32); fn.Add(0x7F);
+            Leb(fn, (uint)runs.Count);
+            foreach ((int count, T type) in runs) { Leb(fn, (uint)count); fn.Add(ValType(type)); }
             fn.AddRange(code);
-            return fn.ToArray();
+            outcome.Body = fn.ToArray();
+            return outcome;
         }
 
+        static bool HasAny(Dictionary<string, Candidate> p_candidates, string p_name)
+        {
+            foreach (Candidate c in p_candidates.Values)
+                if (c.Name == p_name) return true;
+            return false;
+        }
+
+        static byte ValType(T p_type) => p_type == T.F64 ? (byte)0x7C : p_type == T.I32 ? (byte)0x7F : (byte)0x7E;
 
         // ---- the module
 
-        static byte[] Module(List<string> p_order, Dictionary<string, FunctionUnit> p_functions, Dictionary<string, byte[]> p_bodies)
+        static byte[] Module(List<Candidate> p_order, Dictionary<string, byte[]> p_bodies)
         {
             List<byte> m = new List<byte> { 0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00 };
-            // types: one per arity, (i64 x n) -> i64
-            List<int> arities = new List<int>();
-            foreach (string f in p_order)
-                if (!arities.Contains(p_functions[f].Arity)) arities.Add(p_functions[f].Arity);
-            List<byte> types = new List<byte>();
-            Leb(types, (uint)arities.Count);
-            foreach (int a in arities)
+            // the functions: one per variant, with its own types, then a
+            // wrapper with i64 parameters and result for each variant that
+            // has a float in its signature
+            List<string> signatures = new List<string>();
+            int Type(string p_signature)
             {
+                int i = signatures.IndexOf(p_signature);
+                if (i < 0) { i = signatures.Count; signatures.Add(p_signature); }
+                return i;
+            }
+            List<int> func_types = new List<int>();
+            List<int> wrapped = new List<int>(); // variant index of each wrapper
+            foreach (Candidate c in p_order)
+                func_types.Add(Type(c.Parameters + ">" + (c.Result == T.F64 ? 'f' : 'i')));
+            for (int i = 0; i < p_order.Count; i++)
+                if (p_order[i].Mask != 0 || p_order[i].Result != T.I64)
+                {
+                    wrapped.Add(i);
+                    func_types.Add(Type(new string('i', p_order[i].Function.Arity) + ">i"));
+                }
+            List<byte> types = new List<byte>();
+            Leb(types, (uint)signatures.Count);
+            foreach (string s in signatures)
+            {
+                string[] parts = s.Split('>');
                 types.Add(0x60);
-                Leb(types, (uint)a);
-                for (int i = 0; i < a; i++) types.Add(0x7E);
-                Leb(types, 1); types.Add(0x7E);
+                Leb(types, (uint)parts[0].Length);
+                foreach (char c in parts[0]) types.Add(c == 'f' ? (byte)0x7C : (byte)0x7E);
+                Leb(types, 1); types.Add(parts[1] == "f" ? (byte)0x7C : (byte)0x7E);
             }
             Section(m, 1, types);
             List<byte> funcs = new List<byte>();
-            Leb(funcs, (uint)p_order.Count);
-            foreach (string f in p_order) Leb(funcs, (uint)arities.IndexOf(p_functions[f].Arity));
+            Leb(funcs, (uint)func_types.Count);
+            foreach (int t in func_types) Leb(funcs, (uint)t);
             Section(m, 3, funcs);
+
             List<byte> exports = new List<byte>();
             Leb(exports, (uint)p_order.Count);
-            for (int i = 0; i < p_order.Count; i++)
+            void Export(string p_name, int p_function)
             {
-                byte[] name = Encoding.UTF8.GetBytes(p_order[i]);
+                byte[] name = Encoding.UTF8.GetBytes(p_name);
                 Leb(exports, (uint)name.Length);
                 exports.AddRange(name);
                 exports.Add(0x00); // function
-                Leb(exports, (uint)i);
+                Leb(exports, (uint)p_function);
+            }
+            int next_wrapper = p_order.Count;
+            for (int i = 0; i < p_order.Count; i++)
+            {
+                Candidate c = p_order[i];
+                if (c.Mask == 0 && c.Result == T.I64) Export(c.Name, i);
+                else Export(c.Name + "$" + c.Parameters + "_" + (c.Result == T.F64 ? 'f' : 'i'), next_wrapper++);
             }
             Section(m, 7, exports);
+
             List<byte> codes = new List<byte>();
-            Leb(codes, (uint)p_order.Count);
-            foreach (string f in p_order)
+            Leb(codes, (uint)func_types.Count);
+            foreach (Candidate c in p_order)
             {
-                byte[] b = p_bodies[f];
+                byte[] b = p_bodies[c.Key];
                 Leb(codes, (uint)b.Length);
                 codes.AddRange(b);
+            }
+            foreach (int i in wrapped)
+            {
+                Candidate c = p_order[i];
+                List<byte> w = new List<byte>();
+                Leb(w, 0); // no locals
+                for (int a = 0; a < c.Function.Arity; a++)
+                {
+                    w.Add(0x20); Leb(w, (uint)a);
+                    if ((c.Mask & (1 << a)) != 0) w.Add(0xBF); // f64.reinterpret_i64
+                }
+                w.Add(0x10); Leb(w, (uint)i);
+                if (c.Result == T.F64) w.Add(0xBD); // i64.reinterpret_f64
+                w.Add(0x0B);
+                Leb(codes, (uint)w.Count);
+                codes.AddRange(w);
             }
             Section(m, 10, codes);
             return m.ToArray();
@@ -557,6 +776,13 @@ namespace lightningCompiler
             p_module.Add(p_id);
             Leb(p_module, (uint)p_content.Count);
             p_module.AddRange(p_content);
+        }
+
+        static void F64(List<byte> p_out, double p_value)
+        {
+            byte[] bytes = BitConverter.GetBytes(BitConverter.DoubleToInt64Bits(p_value));
+            if (!BitConverter.IsLittleEndian) Array.Reverse(bytes);
+            p_out.AddRange(bytes); // f64.const takes the little-endian bytes
         }
 
         static void Leb(List<byte> p_out, uint p_value)

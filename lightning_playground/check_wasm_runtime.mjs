@@ -38,6 +38,41 @@ console.log('mid', run('function f(n) { if (n == 0) return 0; return 1 + f(n - 1
 console.log('mid vm', run('function f(n) { if (n == 0) return 0; return 1 + f(n - 1) }\nreturn f(60000)', false));
 console.log('float vm', run('function soma(a, b) { return a + b }\nwrite_line(soma(1, 2))\nreturn soma(1.5, 2.5)', false));
 console.log('mixed', run('function sq(x) { return x * x }\nfunction txt(n) { return "v" .. sq(n) }\nreturn txt(12)', true));
+// floats: a Mandelbrot set in text, with float arguments (mandel$ff_i)
+const mandel = `function ponto(cr, ci) {
+    var zr = 0.0
+    var zi = 0.0
+    var i = 0
+    while (i < 200 and zr * zr + zi * zi < 4.0) {
+        var t = zr * zr - zi * zi + cr
+        zi = 2.0 * zr * zi + ci
+        zr = t
+        i = i + 1
+    }
+    return i
+}
+var total = 0
+var y = 0
+while (y < 40) {
+    var linha = ""
+    var x = 0
+    while (x < 80) {
+        var n = ponto(-2.0 + to_float(x) * 0.03125, -1.2 + to_float(y) * 0.06)
+        total = total + n
+        if (n == 200) { linha = linha .. "#" } else { linha = linha .. " " }
+        x = x + 1
+    }
+    if (y == 20) { write_line(linha) }
+    y = y + 1
+}
+return total`;
+const mv = run(mandel, false), mw = run(mandel, true);
+console.log('mandel vm  ', mv.ms, 'ms', mv.out.slice(-60));
+console.log('mandel wasm', mw.ms, 'ms', mw.out.slice(-60), mw.wasm);
+if (mv.out !== mw.out) console.log('DIFF mandel');
+const hyp = 'function hyp(x, y) { return math.sqroot(x * x + y * y) }\nwrite_line(hyp(3, 4))\nwrite_line(hyp(1.5, 2.0))\nreturn hyp(0.1, 0.2)';
+const hv = run(hyp, false), hw = run(hyp, true);
+console.log('hyp', hv.out, '|', hw.out, hw.wasm, hv.out === hw.out ? 'igual' : 'DIFF');
 // the tour with native on
 const html = fs.readFileSync('/tmp/site/index.html', 'utf8');
 const tour = JSON.parse(html.match(/<script type="application\/json" id="tour-data">([\s\S]*?)<\/script>/)[1].replace(/<\\\//g, '</'));

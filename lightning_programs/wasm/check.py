@@ -17,11 +17,24 @@ INTERP = os.path.join(ROOT, 'lightning_interpreter', 'bin', 'Release', 'net10.0'
 NODE = r'''
 const fs = require('fs');
 const [wasm, calls] = [process.argv[1], JSON.parse(process.argv[2])];
+// a float travels as its bits in an i64
+const f64 = new Float64Array(1), i64 = new BigInt64Array(f64.buffer);
+const bits = (x) => { f64[0] = x; return i64[0]; };
+const real = (b) => { i64[0] = b; return f64[0]; };
 WebAssembly.instantiate(fs.readFileSync(wasm)).then(({ instance }) => {
   const out = { exports: Object.keys(instance.exports), results: [] };
   for (const [name, args] of calls) {
+    // the variant for these argument types: a float literal has a dot
+    const sig = args.map((a) => (/[.]/.test(a) ? 'f' : 'i')).join('');
+    let ex = !sig.includes('f') && instance.exports[name] ? name : null, float = false;
+    if (!ex) {
+      ex = Object.keys(instance.exports).find((e) => e.startsWith(name + '$' + sig + '_'));
+      float = !!ex && ex.endsWith('_f');
+    }
+    if (!ex) { out.results.push('sem variante ' + name + '$' + sig); continue; }
     try {
-      out.results.push(String(instance.exports[name](...args.map(BigInt))));
+      const r = instance.exports[ex](...args.map((a) => (/[.]/.test(a) ? bits(Number(a)) : BigInt(a))));
+      out.results.push(float ? 'f:' + real(r) : String(r));
     } catch (e) { out.results.push('erro: ' + e.message); }
   }
   console.log(JSON.stringify(out));
@@ -68,7 +81,15 @@ def main():
                 bad += 1
         for (f, a), r in zip(calls, got['results']):
             want = interpret(src, f + '(' + a + ')')
-            ok = want == r
+            if r.startswith('f:'):
+                # a float: the same number (the two print them differently)
+                r = r[2:]
+                try:
+                    ok = float(want) == float(r) or (want == 'NaN' and r == 'NaN')
+                except ValueError:
+                    ok = False
+            else:
+                ok = want == r
             print(('ok      ' if ok else 'FALHOU  ') + name + ': ' + f + '(' + a + ') = ' + r + ('' if ok else ' (o interpretador dá ' + want + ')'))
             bad += 0 if ok else 1
     print(str(bad) + ' falharam')

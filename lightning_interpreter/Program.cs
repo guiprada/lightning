@@ -56,7 +56,7 @@ namespace interpreter
             Console.WriteLine("       lightning_interpreter -c <file.ltn|.ltna> [-o out.ltnc]   compile to bytecode");
             Console.WriteLine("       lightning_interpreter -d <file.ltn|.ltnc> [-o out.ltna]   write the IR (to the screen without -o)");
             Console.WriteLine("       lightning_interpreter -a <file.ltna> [-o out.ltnc]        same as -c for an IR file");
-            Console.WriteLine("       lightning_interpreter -w <file.ltn|.ltnc|.ltna> [-o out.wasm] the integer functions as a WebAssembly module");
+            Console.WriteLine("       lightning_interpreter -w <file.ltn|.ltnc|.ltna> [-o out.wasm] the number functions as a WebAssembly module");
             Environment.Exit(64);
         }
 

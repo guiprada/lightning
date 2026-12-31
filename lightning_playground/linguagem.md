@@ -45,12 +45,15 @@ mensagem da primeira linha. Os testes que usam Roslyn ficaram de fora.
 
 ## WebAssembly
 
-As funções de um programa que só usam inteiros (contas, comparações, laços,
-chamadas entre elas) viram WebAssembly antes de o programa rodar, e o
-navegador as transforma em código de máquina. A VM chama essa versão sempre
-que todos os argumentos são inteiros; com outros tipos, a função roda na VM
-como sempre. `fib(25)` cai de uns 700 ms para uns 15 ms. A barra mostra quais
-funções foram para o wasm, e a caixa **wasm** desliga isso.
+As funções de um programa que só fazem contas com inteiros e floats
+(comparações, laços, chamadas entre elas, `math.pi`, `math.e` e `math.sqroot`)
+viram WebAssembly antes de o programa rodar, e o navegador as transforma em
+código de máquina. Cada função vira uma versão para cada mistura de tipos de
+argumento que funciona, e a VM chama a versão que serve para os argumentos de
+cada chamada; com strings, tabelas ou outros valores, a função roda na VM como
+sempre. `fib(25)` cai de uns 700 ms para uns 15 ms, e um Mandelbrot de 80 por
+40 pontos, de 1,7 s para 85 ms. A barra mostra quais funções foram para o wasm,
+e a caixa **wasm** desliga isso.
 
 ## Celeste em outras páginas
 
