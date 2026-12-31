@@ -42,3 +42,12 @@ O menu de exemplos traz alguns programas para começar e os testes da suíte do
 repositório, por pasta. Um teste passa quando o programa devolve 0, que é o
 número de asserts que falharam. Os testes da pasta `erros` devem falhar com a
 mensagem da primeira linha. Os testes que usam Roslyn ficaram de fora.
+
+## Celeste em outras páginas
+
+Uma página qualquer do mesmo site pode rodar Celeste sem o playground: carregue
+`celeste.js` e escreva o programa numa tag `script` com `type="text/celeste"`.
+Cada programa roda quando a página abre, e a saída aparece logo abaixo dele (ou
+no elemento que `data-saida` aponta). Pelo JavaScript, `Celeste.run(fonte)`
+devolve uma Promise com `{ok, saida, valor, ms}`. A página `exemplo.html`, ao
+lado do playground, mostra os três jeitos.

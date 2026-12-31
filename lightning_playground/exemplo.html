@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Celeste numa página</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  pre { background: #f3f3f6; padding: .75rem 1rem; border-radius: 6px; overflow-x: auto; }
+  .celeste-saida { border-left: 3px solid #6a5acd; }
+  .celeste-erro { border-left-color: #c0392b; color: #c0392b; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #16161a; color: #e6e6ea; }
+    pre { background: #222229; }
+  }
+</style>
+<script src="celeste.js"></script>
+</head>
+<body>
+<h1>Celeste numa página comum</h1>
+<p>Esta página não é o playground. Ela só carrega <code>celeste.js</code>, e cada
+<code>&lt;script type="text/celeste"&gt;</code> roda quando a página abre. A saída
+aparece logo abaixo do programa.</p>
+
+<pre>function fib(n)
+{
+    if (n &lt; 2)
+        return n
+    return fib(n - 1) + fib(n - 2)
+}
+for (var i = 0; i &lt; 10; i++)
+    write_line("fib(" .. i .. ") = " .. fib(i))</pre>
+<script type="text/celeste">
+    function fib(n)
+    {
+        if (n < 2)
+            return n
+        return fib(n - 1) + fib(n - 2)
+    }
+    for (var i = 0; i < 10; i++)
+        write_line("fib(" .. i .. ") = " .. fib(i))
+</script>
+
+<p>A saída pode ir para outro elemento, com <code>data-saida</code>:</p>
+<p>Resultado: <span id="resultado"></span></p>
+<script type="text/celeste" data-saida="#resultado">
+    var nomes = ["Ana", "Bia", "Caio"]
+    write_line("são " .. nomes:size() .. " nomes, e o primeiro é " .. nomes[0])
+</script>
+
+<p>Um erro também aparece no lugar da saída:</p>
+<script type="text/celeste">
+    write_line("antes do erro")
+    var t = Table()
+    write_line(t.nao_existe .. "!")
+</script>
+
+<p>E pelo JavaScript: <button id="botao">rodar 6 * 7</button> <span id="js"></span></p>
+<script>
+  document.getElementById('botao').onclick = async function () {
+    var r = await Celeste.run('return 6 * 7');
+    document.getElementById('js').textContent = r.ok ? 'a Celeste devolveu ' + r.valor : r.erro;
+  };
+</script>
+</body>
+</html>

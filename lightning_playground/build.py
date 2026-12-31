@@ -106,7 +106,7 @@ def main():
                 .replace('@@TOUR@@', json.dumps(tour(), ensure_ascii=False).replace('</', '<\\/')))
     open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8').write(page)
     json.dump(modules(), open(os.path.join(OUT, 'modulos.json'), 'w', encoding='utf-8'), ensure_ascii=False)
-    for f in ('app.js', 'worker.js'):
+    for f in ('app.js', 'worker.js', 'celeste.js', 'exemplo.html'):
         shutil.copy(os.path.join(HERE, f), os.path.join(OUT, f))
     size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
     print('built', OUT, f'{size / 1e6:.1f} MB')
