@@ -454,6 +454,10 @@ namespace lightningVM
 
         void EnvPush()
         {
+            // Variable addresses carry the env in a 16 bit operand
+            // (CalculateEnvShift), so the env count must stay below its range.
+            if (variables.Env >= Operand.MaxValue - 1)
+                throw Exceptions.stack_overflow;
             variables.PushEnv();
             registeredUpValues.PushEnv();
         }

@@ -1,4 +1,4 @@
-using lightningExceptions;
+﻿using lightningExceptions;
 using lightningTools;
 using lightningUnit;
 
@@ -25,10 +25,26 @@ namespace lightningVM
             stashTop = 0;
         }
 
+        // The arrays start small (from the configured call stack size) and
+        // double when full, up to a limit; past it the program gets a clear
+        // "Stack overflow" error instead of an index error.
+        public const int MaxValues = 1 << 24;
+
         public void Push(Unit p_value)
         {
+            if (top == values.Length)
+                values = Grow(values, MaxValues);
             values[top] = p_value;
             top++;
+        }
+
+        internal static T[] Grow<T>(T[] p_array, int p_max)
+        {
+            if (p_array.Length >= p_max)
+                throw Exceptions.stack_overflow;
+            T[] bigger = new T[System.Math.Min(p_max, System.Math.Max(4, p_array.Length * 2))];
+            System.Array.Copy(p_array, bigger, p_array.Length);
+            return bigger;
         }
 
         public Unit Pop()
@@ -55,6 +71,8 @@ namespace lightningVM
 
         public void PushStash()
         {
+            if (stashTop == stash.Length)
+                stash = Grow(stash, MaxValues);
             stash[stashTop] = Pop();
             stashTop++;
         }

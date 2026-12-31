@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 
 using lightningChunk;
@@ -76,8 +76,18 @@ namespace lightningVM
             return returnAddress[returnAddressTop];
         }
 
+        // Deepest call chain a program may build; the arrays grow up to it.
+        // Each call also opens at least one variable env, and envs are limited
+        // to the 16 bit operand range (see VM.EnvPush), so this matches.
+        public const int MaxCallDepth = 65536;
+
         public void PushFunction(FunctionUnit p_function, int p_env, out List<Instruction> p_instructionsCache)
         {
+            if (currentInstructionsIndex + 1 == functions.Length)
+            {
+                functions = Stack.Grow(functions, MaxCallDepth);
+                funCallEnv = Stack.Grow(funCallEnv, MaxCallDepth);
+            }
             currentInstructionsIndex++;
 
             funCallEnv[currentInstructionsIndex] = p_env;
@@ -94,6 +104,8 @@ namespace lightningVM
 
         public void PushRET(Operand p_address)
         {
+            if (returnAddressTop == returnAddress.Length)
+                returnAddress = Stack.Grow(returnAddress, 4 * MaxCallDepth); // a call pushes more than one return address
             returnAddress[returnAddressTop] = p_address;
             returnAddressTop++;
         }

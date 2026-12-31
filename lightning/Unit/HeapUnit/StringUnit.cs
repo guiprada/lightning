@@ -110,6 +110,30 @@ namespace lightningUnit
             methodTable.Set("length", new IntrinsicUnit("string_length", StringLength, 1));
 
             //////////////////////////////////////////////////////
+            // "42":to_integer() and "1.5":to_float() read a number written the
+            // way Celeste writes literals (digits, optional sign, '.' for the
+            // fraction); anything else is "Could not convert!".
+            Unit StringToInteger(VM vm)
+            {
+                string text = vm.GetStringUnit(0).content.Trim();
+                Integer value;
+                if (Integer.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out value))
+                    return new Unit(value);
+                throw Exceptions.can_not_convert;
+            }
+            methodTable.Set("to_integer", new IntrinsicUnit("string_to_integer", StringToInteger, 1));
+
+            Unit StringToFloat(VM vm)
+            {
+                string text = vm.GetStringUnit(0).content.Trim();
+                Float value;
+                if (Float.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowExponent, System.Globalization.CultureInfo.InvariantCulture, out value))
+                    return new Unit(value);
+                throw Exceptions.can_not_convert;
+            }
+            methodTable.Set("to_float", new IntrinsicUnit("string_to_float", StringToFloat, 1));
+
+            //////////////////////////////////////////////////////
 
             Unit StringCopy(VM vm)
             {

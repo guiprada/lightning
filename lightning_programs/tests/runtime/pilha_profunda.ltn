@@ -1,0 +1,29 @@
+// Recursão funda. As pilhas da VM tinham tamanho fixo (30 chamadas, 90
+// valores) e, ao estourar, o próprio relatório de erro derrubava o
+// interpretador. Agora elas crescem, e passar do limite é um erro comum.
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+
+function profundidade(n) {
+	if (n == 0) { return 0 }
+	return 1 + profundidade(n - 1)
+}
+assert(profundidade(20000), 20000, "recursao de 20000 chamadas")
+
+function soma_lista(lista, i) {
+	if (i == lista:size()) { return 0 }
+	return lista[i] + soma_lista(lista, i + 1)
+}
+var numeros = []
+for (var i = 0; i < 500; i++) { numeros:push(i) }
+assert(soma_lista(numeros, 0), 124750, "recursao com mais valores na pilha")
+
+function sem_fim(n) { return sem_fim(n + 1) + 1 }
+var r = try(sem_fim, [0])
+assert(r:is_error(), true, "recursao sem fim vira erro")
+assert(to_string(r:get_error()):contains("Stack overflow"), true, "mensagem de estouro")
+
+// a VM continua funcionando depois do estouro
+assert(profundidade(100), 100, "depois do estouro")
+
+return assert_counter.get_error_counter()

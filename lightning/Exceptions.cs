@@ -21,6 +21,7 @@ namespace lightningExceptions
 		}
 
 		public static Exception empty_stack = new Exception("Stack is empty");
+		public static Exception stack_overflow = new Exception("Stack overflow! (calls nested too deep)");
 		public static Exception io_error = new Exception("IO Error!");
 		public static Exception compiler_error = new Exception("Compilation Error!");
 		public static Exception scanner_error = new Exception("Scanning Error!");
