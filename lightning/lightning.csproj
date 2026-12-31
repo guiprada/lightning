@@ -6,13 +6,18 @@
     <ApplicationIcon />
     <StartupObject />
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+  <!-- LightningNoRoslyn=true builds without Roslyn (used by the browser
+       playground, where runtime C# compilation is not available). -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU' And '$(LightningNoRoslyn)'!='true'">
     <DefineConstants>TRACE;DOUBLE;DEBUG;ROSLYN</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU' And '$(LightningNoRoslyn)'!='true'">
     <DefineConstants>TRACE;DOUBLE;ROSLYN</DefineConstants>
   </PropertyGroup>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(LightningNoRoslyn)'=='true'">
+    <DefineConstants>TRACE;DOUBLE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LightningNoRoslyn)'!='true'">
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="3.10.0" />
   </ItemGroup>
 
@@ -20,7 +25,7 @@
   <PropertyGroup>
     <PreserveCompilationContext>true</PreserveCompilationContext>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(LightningNoRoslyn)'!='true'">
     <PackageReference Include="Microsoft.Extensions.DependencyModel" Version="8.0.0" />
   </ItemGroup>
 

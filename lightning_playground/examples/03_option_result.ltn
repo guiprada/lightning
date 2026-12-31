@@ -1,0 +1,19 @@
+// Option e Result em vez de nulo e de exceções soltas.
+
+var talvez = OptionNew(42)
+var nada = OptionEmpty()
+write_line("talvez tem valor? " .. talvez:has_value())
+write_line("nada tem valor? " .. nada:has_value())
+
+// try roda uma função e devolve um Result: valor ou erro.
+var lista = [1, 2, 3]
+var certo = try(\{ return lista[1] }, [])
+var errado = try(\{ return lista[99] }, [])
+write_line("certo: " .. certo:unwrap())
+write_line("errado é erro? " .. errado:is_error())
+write_line("o erro fala de valor não encontrado? " .. errado:get_error():contains("Value not found!"))
+
+// == entre tipos diferentes é erro de propósito: 1 == "1" não vale.
+var misturado = try(\{ return 1 == "1" }, [])
+write_line("1 == \"1\" deu erro? " .. misturado:is_error())
+return 0

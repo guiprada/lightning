@@ -1,0 +1,39 @@
+# A Lightning
+
+A Lightning é uma linguagem de script dinâmica, baseada em protótipos, com
+tabelas como estrutura de dados, closures, módulos e paralelismo. A VM é escrita
+em C#; aqui ela roda no seu navegador, compilada para WebAssembly. O nome novo da
+linguagem vai ser Celeste.
+
+Esta página roda o branch `main-claude` de guiprada/lightning.
+
+## Em poucas linhas
+
+| Assunto | Como é |
+| --- | --- |
+| Variáveis | `var x = 1`, com escopo de bloco `{ ... }` |
+| Funções | `function f(a, b) { return a + b }` ou lambda `\(a, b) { return a + b }`; sem parâmetros, `\{ ... }` |
+| Números | Inteiros de 64 bits e floats de 64 bits são tipos diferentes: `1 + 1.0` é erro |
+| Strings | `"texto"`; juntar com `..`, que converte o outro lado: `"n = " .. 3` |
+| Tabelas | `[1, 2, 3]`, `[nome: "Ana", idade: 30]`, vazia `[:]` ou `Table()` |
+| Métodos | `t:metodo(x)` chama `t.metodo(t, x)` |
+| Igualdade | `==` entre tipos diferentes é erro, de propósito |
+| Ausência de valor | `OptionNew(v)`, `OptionEmpty()`, e `try(f, args)` devolve um Result |
+| Lógica | `and`, `or` e `xor`; `and` e `or` só avaliam o lado direito quando precisam |
+| Laços | `for (var i = 0; i < n; i++)` e `while (cond)` |
+| Paralelismo | `tasks(n, f, arg)`, `lista:pmap(f)` e `lista:rmap(n, f)` |
+| Módulos | `require("arquivo.ltn")` devolve o que o módulo retornar |
+
+## O que muda no navegador
+
+- **Tarefas paralelas:** `tasks`, `pmap` e `rmap` funcionam, mas rodam numa thread só.
+- **Roslyn:** `roslyn.compile` e `roslyn.csharp_eval` (C# em tempo de execução) não existem aqui; `roslyn.enabled` é `false`.
+- **Arquivos:** `file` e `require` usam um disco em memória que some ao recarregar a página. Os módulos `assert.ltn` e `assert_counter.ltn` dos testes já estão lá.
+- **Saída:** aparece toda de uma vez, quando o programa termina.
+
+## Exemplos e testes
+
+O menu de exemplos traz alguns programas para começar e os testes da suíte do
+repositório, por pasta. Um teste passa quando o programa devolve 0, que é o
+número de asserts que falharam. Os testes da pasta `erros` devem falhar com a
+mensagem da primeira linha. Os testes que usam Roslyn ficaram de fora.

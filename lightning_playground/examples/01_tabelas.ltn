@@ -1,0 +1,23 @@
+// Tabelas são a única estrutura de dados: lista e mapa no mesmo valor.
+
+var frutas = ["maçã", "banana", "caju"]
+frutas:push("pitanga")
+write_line("frutas: " .. frutas:size())
+for (var i = 0; i < frutas:size(); i++)
+	write_line("  " .. i .. ": " .. frutas[i])
+
+// Chaves com nome, como num objeto.
+var cidade = [nome: "Curitiba", habitantes: 1963726]
+cidade.estado = "PR"
+write_line(cidade.nome .. " (" .. cidade.estado .. "): " .. cidade.habitantes)
+
+// Métodos são funções guardadas na tabela, chamadas com dois-pontos.
+var conta = [saldo: 0]
+conta.deposita = function(self, valor)
+{
+	self.saldo = self.saldo + valor
+	return self.saldo
+}
+conta:deposita(100)
+conta:deposita(50)
+return conta.saldo

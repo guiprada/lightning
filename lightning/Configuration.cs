@@ -81,6 +81,14 @@ namespace lightningTools
 		{
 			ConfigRead source = new ConfigRead();
 
+			// In the browser there is no config file to read, and reflection-based
+			// JSON is trimmed away: use the defaults.
+			if (OperatingSystem.IsBrowser())
+			{
+				Config = source.ToConfig();
+				return;
+			}
+
 			try
 			{
 				using (StreamReader r = new StreamReader(Defaults.configPath))

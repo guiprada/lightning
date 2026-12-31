@@ -1,0 +1,27 @@
+// Funções são valores e lembram as variáveis de onde nasceram.
+
+function contador(inicio)
+{
+	var n = inicio
+	return \{
+		n = n + 1
+		return n
+	}
+}
+
+var a = contador(0)
+var b = contador(100)
+a()
+a()
+write_line("a: " .. a())
+write_line("b: " .. b())
+
+// Lambdas com parâmetros: \(x) { ... }
+var dobro = \(x) { return x * 2 }
+var lista = [1, 2, 3, 4]
+lista:map(\(item, indice) { return dobro(item) })
+write_line("dobrados: " .. lista[0] .. ", " .. lista[1] .. ", " .. lista[2] .. ", " .. lista[3])
+// reduce passa um acumulador (uma tabela) para cada item.
+var soma = [valor: 0]
+lista:reduce(\(item, indice, acc) { acc.valor = acc.valor + item }, soma)
+return soma.valor

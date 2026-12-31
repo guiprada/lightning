@@ -14,6 +14,13 @@ namespace lightningPrelude
 {
     public class Prelude
     {
+        // Where write and write_line print. Null means the console. A host such
+        // as the browser playground sets it to capture what a program prints
+        // (the .ast and .chunk dumps call Console.SetOut, so a host's own
+        // SetOut does not survive them).
+        public static System.IO.TextWriter OutputWriter = null;
+        static System.IO.TextWriter Output => OutputWriter ?? Console.Out;
+
         ////////////////////////////////////////////////////////////////////////////////////////////////////////////
         //////////////////////////////////////////////////////////////////////////////////////////////////// Prelude
 
@@ -219,7 +226,7 @@ namespace lightningPrelude
             {
                 try
                 {
-                    Console.WriteLine(p_vm.GetUnit(0).ToString());
+                    Output.WriteLine(p_vm.GetUnit(0).ToString());
                     return new Unit(new ResultUnit());
                 }
                 catch (Exception e)
@@ -232,7 +239,7 @@ namespace lightningPrelude
             //////////////////////////////////////////////////////
             Unit Write(VM p_vm)
             {
-                Console.Write(p_vm.GetUnit(0).ToString());
+                Output.Write(p_vm.GetUnit(0).ToString());
                 return new Unit(true);
             }
             functions.Add(new IntrinsicUnit("write", Write, 1));
@@ -240,7 +247,7 @@ namespace lightningPrelude
             //////////////////////////////////////////////////////
             Unit WriteLineRaw(VM p_vm)
             {
-                Console.WriteLine(System.Text.RegularExpressions.Regex.Escape(p_vm.GetUnit(0).ToString()));
+                Output.WriteLine(System.Text.RegularExpressions.Regex.Escape(p_vm.GetUnit(0).ToString()));
                 return new Unit(true);
             }
             functions.Add(new IntrinsicUnit("write_line_raw", WriteLineRaw, 1));
@@ -248,7 +255,7 @@ namespace lightningPrelude
             //////////////////////////////////////////////////////
             Unit WriteRaw(VM p_vm)
             {
-                Console.Write(System.Text.RegularExpressions.Regex.Escape(p_vm.GetUnit(0).ToString()));
+                Output.Write(System.Text.RegularExpressions.Regex.Escape(p_vm.GetUnit(0).ToString()));
                 return new Unit(true);
             }
             functions.Add(new IntrinsicUnit("write_raw", WriteRaw, 1));

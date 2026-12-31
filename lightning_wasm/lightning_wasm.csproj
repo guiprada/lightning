@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!-- Lightning compiled to WebAssembly for the browser playground.
+       Build: dotnet publish -c Release lightning_wasm/lightning_wasm.csproj
+       Output: lightning_wasm/bin/Release/net10.0/publish/wwwroot/_framework -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- keep the .NET error texts, e.g. "Attempted to divide by zero." -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    <DefineConstants>TRACE;DOUBLE</DefineConstants>
+    <!-- the playground has its own page; no default index.html -->
+    <WasmMainJSPath></WasmMainJSPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\lightning\lightning.csproj" AdditionalProperties="LightningNoRoslyn=true" />
+  </ItemGroup>
+</Project>

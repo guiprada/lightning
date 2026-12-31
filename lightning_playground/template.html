@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lightning · playground</title>
+<meta name="claude:search" content="Playground da linguagem Lightning no navegador: um editor com cores, exemplos e a suíte de testes, e um botão que roda o programa numa VM .NET compilada para WebAssembly. Parecido com os playgrounds de linguagens de programação, com abas para a linguagem e a gramática.">
+<style>
+:root {
+  --bg: #fbfaf7; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1da;
+  --accent: #3b5bdb; --accent-ink: #fff; --err: #c92a2a; --ok: #2b8a3e;
+  --k: #7048e8; --s: #2b8a3e; --n: #c2255c; --c: #8a8a8f; --t: #1971c2; --l: #e8590c; --f: #5c4033;
+  --code-bg: #ffffff; --sel: rgba(59,91,219,.18); --errbg: rgba(201,42,42,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a; --panel: #1c1d22; --ink: #e6e6e9; --muted: #9a9aa3; --line: #2c2d34;
+    --accent: #748ffc; --accent-ink: #0c0d10; --err: #ff8787; --ok: #69db7c;
+    --k: #b197fc; --s: #8ce99a; --n: #faa2c1; --c: #6c6d76; --t: #74c0fc; --l: #ffa94d; --f: #e9d8a6;
+    --code-bg: #17181c; --sel: rgba(116,143,252,.28); --errbg: rgba(255,135,135,.16);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 18px; padding: 10px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+header h1 span { color: var(--accent); }
+nav { display: flex; gap: 4px; }
+nav button { background: none; border: 0; color: var(--muted); font: inherit; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+nav button.on { color: var(--ink); background: var(--line); }
+main { height: calc(100% - 52px); }
+main > section { height: 100%; }
+main > section[hidden] { display: none !important; }
+#play { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.bar { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bar select, .bar button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+.bar button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.bar button:disabled { opacity: .5; cursor: default; }
+.bar .hint { color: var(--muted); font-size: 13px; margin-left: auto; }
+.editor { position: relative; display: flex; min-height: 0; border-right: 1px solid var(--line); background: var(--code-bg); }
+#gutter, #hl, #code { font: 14px/1.6 ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace; tab-size: 4; }
+#gutter { margin: 0; padding: 12px 10px 12px 14px; color: var(--muted); text-align: right; user-select: none; overflow: hidden; white-space: pre; min-width: 46px; opacity: .7; }
+#gutter .errline { color: var(--err); font-weight: 700; opacity: 1; }
+.code-wrap { position: relative; flex: 1; min-width: 0; }
+#hl, #code { position: absolute; inset: 0; margin: 0; padding: 12px 14px; white-space: pre; overflow: auto; border: 0; }
+#hl { pointer-events: none; color: var(--ink); }
+#code { background: transparent; color: transparent; caret-color: var(--ink); resize: none; outline: none; }
+#code::selection { background: var(--sel); color: transparent; }
+#hl .k { color: var(--k); font-weight: 600; } #hl .s { color: var(--s); } #hl .n { color: var(--n); }
+#hl .c { color: var(--c); font-style: italic; } #hl .t { color: var(--t); } #hl .l { color: var(--l); } #hl .f { color: var(--f); }
+.output { display: flex; flex-direction: column; min-height: 0; }
+.output .head { display: flex; justify-content: space-between; padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#status.ok { color: var(--ok); } #status.bad { color: var(--err); }
+#out { flex: 1; margin: 0; padding: 12px 14px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font: 14px/1.55 ui-monospace, Menlo, Consolas, monospace; }
+#out.ccode { white-space: pre; font-size: 12.5px; }
+#out .err { color: var(--err); }
+#out .chint { color: var(--muted); }
+#out .ret { color: var(--ok); font-weight: 600; }
+#out a.jump { color: var(--err); font-weight: 700; }
+.doc { max-width: 900px; margin: 0 auto; padding: 24px 22px 60px; overflow: auto; height: 100%; }
+.doc-scroll { height: 100%; overflow: auto; }
+.doc h1 { font-size: 26px; } .doc h2 { margin-top: 32px; font-size: 20px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.doc table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.doc th, .doc td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+.doc code { font: 13.5px ui-monospace, Menlo, Consolas, monospace; background: var(--line); padding: 1px 4px; border-radius: 4px; }
+.doc pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow: auto; font-size: 13px; line-height: 1.5; }
+.doc pre code { background: none; padding: 0; }
+.note { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; }
+@media (max-width: 820px) {
+  #play { grid-template-columns: 1fr; grid-template-rows: auto minmax(300px, 1fr) minmax(220px, .8fr); height: auto; min-height: 100%; }
+  .editor { border-right: 0; border-bottom: 1px solid var(--line); }
+  main { height: auto; } main > section { height: auto; }
+  .bar .hint { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lightning <span>playground</span></h1>
+  <nav>
+    <button class="on" data-tab="play">Playground</button>
+    <button data-tab="lang">A linguagem</button>
+    <button data-tab="grammar">Gramática</button>
+  </nav>
+</header>
+<main>
+<section id="play">
+  <div class="bar">
+    <select id="examples" aria-label="Exemplos"></select>
+    <button id="run" class="primary">Rodar</button>
+    <button id="stop" hidden>Parar</button>
+    <button id="share">Copiar link</button>
+    <button id="reset">Voltar ao início</button>
+    <span class="hint">Ctrl+Enter roda · tudo roda no seu navegador</span>
+  </div>
+  <div class="editor">
+    <pre id="gutter" aria-hidden="true"></pre>
+    <div class="code-wrap">
+      <pre id="hl" aria-hidden="true"></pre>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Código Lightning"></textarea>
+    </div>
+  </div>
+  <div class="output">
+    <div class="head"><span>Saída</span><span id="status"></span></div>
+    <pre id="out"></pre>
+  </div>
+</section>
+<section id="lang" hidden><div class="doc-scroll"><div class="doc">
+@@LANG@@
+</div></div></section>
+<section id="grammar" hidden><div class="doc-scroll"><div class="doc">
+<h1>Gramática</h1>
+<p>O grammar.ebnf do repositório, no branch main-claude.</p>
+<pre><code>@@GRAMMAR@@</code></pre>
+</div></div></section>
+</main>
+<script type="application/json" id="examples-data">@@EXAMPLES@@</script>
+<noscript><p style="padding:20px">O playground precisa de JavaScript ligado.</p></noscript>
+<script src="app.js"></script>
+</body>
+</html>
