@@ -1,0 +1,6 @@
+// require de um módulo escrito em IR (.ltna)
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var m = require("tests/apoio/modulo_ir.ltna")
+assert(m.dobro(21), 42, "funcao de modulo em IR")
+return assert_counter.get_error_counter()

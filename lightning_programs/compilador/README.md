@@ -13,6 +13,17 @@ em C# (`ir.of(fonte)`), tirando as posições `@linha:coluna`. O teste
 `tests/compilador/igual_ao_csharp.ltn` confere isso em 58 programas: os testes,
 os benchmarks, os exemplos do playground e os quatro arquivos deste compilador.
 
+## Bootstrap
+
+`bootstrap.ltn` faz o compilador compilar a si mesmo. Na etapa 1, o compilador
+(rodando do fonte) compila os quatro arquivos para
+`compilador/etapa1_*.ltna`, com os `require` entre eles trocados para esses
+arquivos. Na etapa 2, o compilador carregado só desse IR
+(`require("compilador/etapa1_compilador.ltna")`) compila o fonte de novo. As
+duas etapas escrevem o mesmo IR: é um ponto fixo. O teste
+`tests/compilador/bootstrap.ltn` confere isso e que o compilador da etapa 1
+também gera o mesmo IR que o C#. As duas etapas levam cerca de 2 segundos.
+
 ## Arquivos
 
 | Arquivo | O que faz |
@@ -21,6 +32,7 @@ os benchmarks, os exemplos do playground e os quatro arquivos deste compilador.
 | `sintaxe.ltn` | tokens → árvore (tabelas com `tipo`, `linha`, `coluna`) |
 | `gerador.ltn` | árvore → IR, seguindo `lightning/Compiler/Compiler.cs` |
 | `compilador.ltn` | junta os três; `compilar`, `rodar` e `sem_posicoes` |
+| `bootstrap.ltn` | o compilador compilando a si mesmo, em duas etapas |
 
 ## A árvore
 

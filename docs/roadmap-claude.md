@@ -248,9 +248,12 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   benchmarks, exemplos e o próprio compilador) o IR sai igual ao do C#, tirando
   as posições. Testes: `compilador/igual_ao_csharp.ltn` e
   `compilador/roda.ltn`.
-- Próximo: bootstrap de verdade (o compilador em Celeste compilando a si
-  mesmo para `.ltna` e rodando a partir daí, com `require` de `.ltna`), depois
-  AST como dado e macros (Fase 5) e a primeira linguagem definida em Celeste
-  (Fase 6). Na velocidade, o que ainda pesa é o despacho de
-  `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as chamadas de
-  função.
+- 31/12: bootstrap. `require` aceita módulos em IR (`.ltna`), e
+  `compilador/bootstrap.ltn` faz o compilador em Celeste compilar a si mesmo:
+  a etapa 1 sai do fonte, a etapa 2 sai do compilador da etapa 1 carregado só
+  do IR, e as duas escrevem o mesmo IR nos quatro arquivos (ponto fixo). Leva
+  cerca de 2 s. Testes: `compilador/bootstrap.ltn` e `ir/require_ir.ltn`.
+- Próximo: AST como dado e macros (o resto da Fase 5), e a primeira
+  linguagem definida em Celeste (Fase 6). Na velocidade, o que ainda pesa é o
+  despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as
+  chamadas de função.

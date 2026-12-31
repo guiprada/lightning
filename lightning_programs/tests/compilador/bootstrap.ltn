@@ -1,0 +1,34 @@
+// Bootstrap: o compilador em Celeste compila a si mesmo (etapa 1), o
+// compilador da etapa 1, carregado só do IR, compila tudo de novo (etapa 2), e
+// as duas etapas escrevem o mesmo IR (ponto fixo). O IR fica em
+// compilador/etapa1_*.ltna e etapa2_*.ltna (fora do git).
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var bootstrap = require("compilador/bootstrap.ltn")
+var original = require("compilador/compilador.ltn")
+
+var e1 = bootstrap.etapa(original, "etapa1")
+assert(e1:is_error(), false, "etapa 1 compila")
+var c1 = require("compilador/etapa1_compilador.ltna")
+var e2 = bootstrap.etapa(c1, "etapa2")
+assert(e2:is_error(), false, "etapa 2 compila")
+
+var a = e1:unwrap()
+var b = e2:unwrap()
+for (var i = 0; i < bootstrap.arquivos:size(); i++) {
+	assert(bootstrap.troca(b[i], "etapa2", "etapa1") == a[i], true,
+		"ponto fixo em " .. bootstrap.arquivos[i])
+}
+
+// o compilador da etapa 1 gera o mesmo IR que o C# para alguns programas
+var programas = ["benchmarks/fib.ltn", "tests/linguagem/closures.ltn", "tests/tabelas/table.ltn", "compilador/gerador.ltn"]
+for (var i = 0; i < programas:size(); i++) {
+	var fonte = file.load(programas[i]):unwrap()
+	var meu = c1.sem_posicoes(c1.compilar(fonte, "ir_of"):unwrap())
+	assert(meu == c1.sem_posicoes(ir.of(fonte)), true, "etapa 1 igual ao C# em " .. programas[i])
+}
+
+var r = c1.rodar("var s = 0\nfor (var i = 1; i <= 100; i++) { s += i }\nreturn s", "x")
+assert(r:unwrap(), 5050, "etapa 1 roda um programa")
+
+return assert_counter.get_error_counter()

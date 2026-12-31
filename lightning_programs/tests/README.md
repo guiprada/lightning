@@ -26,6 +26,7 @@ derruba os outros.
 | `concorrencia/`| lock, pmap                                               |
 | `runtime/`     | assert, eval, try, transient, VM, Roslyn                 |
 | `ir/`          | programas escritos direto no IR (`.ltna`, ver docs/ir.md) |
+| `compilador/`  | o compilador em Celeste: IR igual ao do C#, programas, bootstrap |
 | `erros/`       | programas que **devem** falhar                           |
 | `apoio/`       | módulos usados por outros testes e o modelo; não rodam   |
 

@@ -401,6 +401,18 @@ namespace lightningChunk
 
         // ----------------------------------------------------------------- read
 
+        // The first line that is not blank or a comment is ".celeste-ir".
+        public static bool LooksLikeIR(string p_text)
+        {
+            foreach (string raw in p_text.Split('\n'))
+            {
+                string line = raw.Trim().TrimStart('\uFEFF');
+                if (line.Length == 0 || line.StartsWith(";")) continue;
+                return line.StartsWith(".celeste-ir");
+            }
+            return false;
+        }
+
         public static Chunk Read(string p_text, Library p_prelude)
         {
             return new Reader(p_text, p_prelude).Read();

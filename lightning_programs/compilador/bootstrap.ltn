@@ -1,0 +1,57 @@
+// Bootstrap do compilador em Celeste.
+//
+// bootstrap.etapa(compilador, nome) compila os quatro arquivos do compilador
+// com o compilador que recebe e grava o IR em compilador/<nome>_<arquivo>.ltna.
+// Os require entre eles passam a apontar para esses .ltna, então
+// require("compilador/<nome>_compilador.ltna") carrega um compilador que roda
+// só do IR que ele mesmo gerou. Devolve um Result com os quatro textos.
+//
+// Etapa 1: o compilador (do fonte) compila a si mesmo.
+// Etapa 2: o compilador da etapa 1 (do IR) compila o fonte de novo.
+// Ponto fixo: a etapa 2 escreve o mesmo IR que a etapa 1.
+
+var bootstrap = [:]
+
+bootstrap.arquivos = ["lexico", "sintaxe", "gerador", "compilador"]
+
+// troca todas as ocorrências de de por para
+function troca(texto, de, para) {
+	var saida = ""
+	var ultimo = 0
+	var i = 0
+	var n = texto:length()
+	var m = de:length()
+	while (i + m <= n) {
+		if (texto:slice(i, i + m) == de) {
+			saida = saida .. texto:slice(ultimo, i) .. para
+			i = i + m
+			ultimo = i
+		} else {
+			i = i + 1
+		}
+	}
+	return saida .. texto:slice(ultimo, n)
+}
+
+bootstrap.troca = troca
+
+bootstrap.etapa = function(compilador, nome) {
+	var textos = []
+	for (var i = 0; i < bootstrap.arquivos:size(); i++) {
+		var arquivo = bootstrap.arquivos[i]
+		var fonte = file.load("compilador/" .. arquivo .. ".ltn"):unwrap()
+		for (var k = 0; k < bootstrap.arquivos:size(); k++) {
+			var outro = bootstrap.arquivos[k]
+			fonte = troca(fonte, "\"compilador/" .. outro .. ".ltn\"", "\"compilador/" .. nome .. "_" .. outro .. ".ltna\"")
+		}
+		var r = compilador.compilar(fonte, "compilador." .. nome .. "_" .. arquivo)
+		if (r:is_error()) {
+			return ResultError(arquivo .. ": " .. r:get_error())
+		}
+		file.write("compilador/" .. nome .. "_" .. arquivo .. ".ltna", r:unwrap())
+		textos:push(r:unwrap())
+	}
+	return ResultValue(textos)
+}
+
+return bootstrap

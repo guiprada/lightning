@@ -150,6 +150,25 @@ namespace lightningPrelude
                     module_code = sr.ReadToEnd();
                 }
 
+                // a module written in the IR (.ltna), for instance by the
+                // compiler written in Celeste
+                if (ChunkText.LooksLikeIR(module_code))
+                {
+                    Chunk ir_chunk;
+                    try
+                    {
+                        ir_chunk = ChunkText.Read(module_code, p_vm.Prelude);
+                    }
+                    catch (FormatException e)
+                    {
+                        throw Exceptions.Detailed(Exceptions.parser_error, "module " + name, new List<string> { e.Message });
+                    }
+                    if (ir_chunk.ModuleName != name)
+                        throw Exceptions.Detailed(Exceptions.io_error, "module " + name, new List<string> {
+                            "IR says module " + ir_chunk.ModuleName + " but it is required as " + name });
+                    return RunModule(ir_chunk, name, p_vm);
+                }
+
                 if (module_code == null)
                 {
                     Logger.LogLine("Failed to read module: " + name, Defaults.Config.VMLogFile);

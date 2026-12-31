@@ -1,0 +1,21 @@
+.celeste-ir 1
+; Módulo escrito em IR: devolve [dobro: function(x) { return x * 2 }]
+.module "tests.apoio.modulo_ir"
+.function 0 "dobro" arity 1
+    OPEN_ENV
+    RETURN_SET fim
+    DECLARE_VARIABLE
+    LOAD_VARIABLE 0 0
+    MULTIPLY_IMMEDIATE 2
+    RETURN
+fim:
+    CLOSE_FUNCTION
+.end
+.data 1 string "dobro"
+.main
+    LOAD_DATA 1
+    DECLARE_FUNCTION 0 1 0
+    NEW_TABLE 1
+    RETURN
+    EXIT
+.end

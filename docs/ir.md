@@ -9,6 +9,11 @@ Celeste, em C# ou por um agente) gera `.ltna`, e a VM da Celeste roda.
     lightning_interpreter -d prog.ltn -o p.ltna  grava o IR
     lightning_interpreter -a p.ltna -o p.ltnc    monta o IR em bytecode (o mesmo que -c)
 
+Dentro de um programa, `require("mod.ltna")` carrega um módulo escrito em IR
+(o `.module` tem que ser o nome que o caminho dá, como em `.ltnc`), e a tabela
+`ir` do prelude tem `ir.run(texto)`, `ir.check(texto)`, `ir.of(fonte)` e
+`ir.globals()`.
+
 A ida e volta é exata: `.ltnc → -d → .ltna → -a → .ltnc` devolve os mesmos
 bytes. O modo `./run_tests.sh --compilado` confere isso em todos os testes.
 O leitor e o escritor estão em `lightning/Chunk/ChunkText.cs`.

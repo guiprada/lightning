@@ -73,7 +73,7 @@ namespace interpreter
                 }
             }
             string input = ReadSource(path);
-            if (IsIRText(input))
+            if (ChunkText.LooksLikeIR(input))
             {
                 try
                 {
@@ -87,17 +87,6 @@ namespace interpreter
                 }
             }
             return Compile(input, lightningPath.ModuleName(path));
-        }
-
-        static bool IsIRText(string text)
-        {
-            foreach (string raw in text.Split('\n'))
-            {
-                string line = raw.Trim().TrimStart('\uFEFF');
-                if (line.Length == 0 || line.StartsWith(";")) continue;
-                return line.StartsWith(".celeste-ir");
-            }
-            return false;
         }
 
         static int RunFile(string path)

@@ -355,3 +355,5 @@ ASALocalRun/
 
 # BeatPulse healthcheck temp database
 healthchecksdb
+# IR gerado pelo bootstrap do compilador em Celeste
+lightning_programs/compilador/etapa*.ltna
