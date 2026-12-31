@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Text;
-using System.Text.Json;
 
 using lightningAST;
 using lightningChunk;
@@ -169,8 +168,10 @@ public static partial class Playground
     }
 
     // The IDE: runs p_snippet over an image (see lightningCompiler.Image).
-    // p_state is a JSON object, name -> Celeste literal. Returns JSON:
-    // {ok, saida, valor, erro, estado: {name: literal}, nomes: [[name, kind]], wasm}.
+    // p_state has one "name<TAB>literal" per line (literals never hold a raw
+    // newline or tab). Returns JSON:
+    // {ok, saida, valor, erro, wasm, estado: {name: literal}, nomes: [[name, kind]]}.
+    // The JSON is written by hand so the page doesn't download System.Text.Json.
     [JSExport]
     public static string RunImage(string p_definitions, string p_state, string p_snippet)
     {
@@ -183,11 +184,12 @@ public static partial class Playground
         try
         {
             Dictionary<string, string> state = new Dictionary<string, string>();
-            if (!string.IsNullOrWhiteSpace(p_state))
-                using (JsonDocument doc = JsonDocument.Parse(p_state))
-                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
-                        if (p.Value.ValueKind == JsonValueKind.String)
-                            state[p.Name] = p.Value.GetString();
+            foreach (string line in (p_state ?? "").Split('\n'))
+            {
+                int tab = line.IndexOf('\t');
+                if (tab > 0)
+                    state[line.Substring(0, tab)] = line.Substring(tab + 1);
+            }
             result = Image.Run(p_definitions, state, p_snippet, AttachNative);
         }
         catch (Exception e)
@@ -199,31 +201,52 @@ public static partial class Playground
             Console.SetOut(previous);
             Prelude.OutputWriter = null;
         }
-        using MemoryStream buffer = new MemoryStream();
-        using (Utf8JsonWriter w = new Utf8JsonWriter(buffer))
+        StringBuilder w = new StringBuilder("{");
+        w.Append("\"ok\":").Append(result.Ok ? "true" : "false");
+        w.Append(",\"saida\":"); Json(w, output.ToString());
+        w.Append(",\"valor\":"); Json(w, result.Value);
+        w.Append(",\"erro\":"); Json(w, result.Error);
+        w.Append(",\"wasm\":"); Json(w, lastNative);
+        w.Append(",\"estado\":{");
+        bool first = true;
+        foreach (KeyValuePair<string, string> e in result.State)
         {
-            w.WriteStartObject();
-            w.WriteBoolean("ok", result.Ok);
-            w.WriteString("saida", output.ToString());
-            w.WriteString("valor", result.Value);
-            w.WriteString("erro", result.Error);
-            w.WriteString("wasm", lastNative);
-            w.WriteStartObject("estado");
-            foreach (KeyValuePair<string, string> e in result.State)
-                w.WriteString(e.Key, e.Value);
-            w.WriteEndObject();
-            w.WriteStartArray("nomes");
-            foreach (KeyValuePair<string, string> n in result.Names)
-            {
-                w.WriteStartArray();
-                w.WriteStringValue(n.Key);
-                w.WriteStringValue(n.Value);
-                w.WriteEndArray();
-            }
-            w.WriteEndArray();
-            w.WriteEndObject();
+            if (!first) w.Append(',');
+            Json(w, e.Key); w.Append(':'); Json(w, e.Value);
+            first = false;
         }
-        return Encoding.UTF8.GetString(buffer.ToArray());
+        w.Append("},\"nomes\":[");
+        first = true;
+        foreach (KeyValuePair<string, string> n in result.Names)
+        {
+            if (!first) w.Append(',');
+            w.Append('['); Json(w, n.Key); w.Append(','); Json(w, n.Value); w.Append(']');
+            first = false;
+        }
+        return w.Append("]}").ToString();
+    }
+
+    static void Json(StringBuilder p_out, string p_text)
+    {
+        p_out.Append('"');
+        foreach (char c in p_text ?? "")
+        {
+            switch (c)
+            {
+                case '"': p_out.Append("\\\""); break;
+                case '\\': p_out.Append("\\\\"); break;
+                case '\n': p_out.Append("\\n"); break;
+                case '\r': p_out.Append("\\r"); break;
+                case '\t': p_out.Append("\\t"); break;
+                default:
+                    if (c < 0x20 || c == '\u2028' || c == '\u2029')
+                        p_out.Append("\\u").Append(((int)c).ToString("x4"));
+                    else
+                        p_out.Append(c);
+                    break;
+            }
+        }
+        p_out.Append('"');
     }
 
     static string RunChunk(StringWriter p_output, Chunk p_chunk)

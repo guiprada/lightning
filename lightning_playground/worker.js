@@ -53,7 +53,11 @@ self.onmessage = async (ev) => {
     if (imagem) {
       // the IDE: {definicoes, estado, codigo} -> one 'imagem' message
       const t0 = performance.now();
-      const r = JSON.parse(P.RunImage(imagem.definicoes, JSON.stringify(imagem.estado || {}), imagem.codigo || ''));
+      // the kept values as "name<TAB>literal" lines
+      const estado = Object.entries(imagem.estado || {})
+        .filter(([n, v]) => /^[A-Za-z_]\w*$/.test(n) && typeof v === 'string' && !/[\n\r\t]/.test(v))
+        .map(([n, v]) => n + '\t' + v).join('\n');
+      const r = JSON.parse(P.RunImage(imagem.definicoes, estado, imagem.codigo || ''));
       r.ms = performance.now() - t0;
       postMessage({ id, kind: 'imagem', result: r });
       return;

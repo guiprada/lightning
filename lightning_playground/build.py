@@ -96,7 +96,9 @@ def main():
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     os.makedirs(OUT)
-    shutil.copytree(framework, os.path.join(OUT, 'framework'))  # '_framework' is a reserved name on some hosts
+    # '_framework' is a reserved name on some hosts; the .br/.gz copies are left
+    # out (the web server compresses on its own)
+    shutil.copytree(framework, os.path.join(OUT, 'framework'), ignore=shutil.ignore_patterns('*.br', '*.gz'))
 
     page = read(os.path.join(HERE, 'template.html'))
     data = json.dumps(examples(), ensure_ascii=False).replace('</', '<\\/')

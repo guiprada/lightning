@@ -24,7 +24,8 @@ class FakeWorker {
       if (m.imagem) {
         P.SetNative(m.nativo !== false);
         const t = Date.now();
-        const r = JSON.parse(P.RunImage(m.imagem.definicoes, JSON.stringify(m.imagem.estado || {}), m.imagem.codigo || ''));
+        const estado = Object.entries(m.imagem.estado || {}).filter(([n, v]) => /^[A-Za-z_]\w*$/.test(n) && typeof v === 'string' && !/[\n\r\t]/.test(v)).map(([n, v]) => n + '\t' + v).join('\n');
+        const r = JSON.parse(P.RunImage(m.imagem.definicoes, estado, m.imagem.codigo || ''));
         r.ms = Date.now() - t;
         this.onmessage({ data: { id: m.id, kind: 'imagem', result: r } });
       }
@@ -113,6 +114,12 @@ check($('#ide-out').textContent.includes('→ 42'), 'imagem aberta continua de o
 ide.open({ formato: 'celeste-imagem', versao: 1, definicoes: [{ codigo: 'function n() { return 1 }' }], estado: { n: '41' }, area: 'return n()' });
 await ide.run(false); await tick();
 check($('#ide-out').textContent.includes('→ 1'), 'estado velho de uma função é ignorado');
+
+ide.open({ formato: 'celeste-imagem', versao: 1, definicoes: [{ codigo: 'var t = ""' }], estado: {}, area: 't = "a\\"b\\\\c\\nd\\té"' });
+await ide.run(false); await tick();
+ide.open({ formato: 'celeste-imagem', versao: 1, definicoes: [{ codigo: 'var t = ""' }], estado: ide.image.estado, area: 'return t' });
+await ide.run(false); await tick();
+check($('#ide-out').textContent === '→ a"b\\c\nd\té', 'texto com aspas, barra e quebra de linha vai e volta: ' + JSON.stringify($('#ide-out').textContent));
 
 console.log(fails ? fails + ' FALHAS' : 'tudo certo');
 process.exit(fails ? 1 : 0);
