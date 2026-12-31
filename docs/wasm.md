@@ -65,6 +65,15 @@ navegador podem errar o último dígito de jeitos diferentes, e o programa
 mudaria de resultado ao ligar o wasm. `sqroot`, a soma e as outras contas do
 IEEE são exatas nos dois.
 
+Por que isso importa (pergunta do Gui, 31/12): a diferença é de um dígito na
+17ª casa, mas a Celeste escreve os floats com todos os dígitos, então a saída
+muda; um `==` entre floats pode virar; e uma simulação caótica (como a do
+Primordial) aumenta a diferença a cada passo até virar outro resultado. O
+mesmo programa tem que dar a mesma saída com o wasm ligado ou desligado. O
+plano: o wasm chama o `Math.Sin` do próprio .NET por um import (a mesma
+chamada de volta que textos e tabelas vão usar, uns 0,4 µs), e o valor fica
+idêntico ao da VM.
+
 ## Como os saltos viram wasm
 
 O WebAssembly só tem controle estruturado (blocos, laços, `br`). O IR da
