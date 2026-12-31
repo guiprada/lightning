@@ -20,3 +20,5 @@ jobs:
         run: ./run_tests.sh
       - name: Testes com .ltnc
         run: dotnet run --project lightning_test_runner -c Release -- --compilado
+      - name: Lições do tour
+        run: dotnet build -c Release lightning_interpreter && python3 lightning_playground/check_tour.py

@@ -277,7 +277,14 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   devolve a árvore da Celeste; o resto é o compilador que já existia. Um fonte
   que começa com `#lang lisp` vai por ela, e `compilador.registrar` aceita
   outras. Teste: `linguagens_novas/lisp.ltn`.
-- Próximo: rodar um arquivo `#lang` direto pelo interpretador; depois o JIT
-  (IR → código .NET) e a medição contra a VM. Na velocidade, o que ainda pesa
-  é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e
-  as chamadas de função.
+- 31/12: `#lang` fora do compilador em Celeste: o interpretador e o
+  playground rodam um arquivo que começa com `#lang lisp` ou `#lang celeste`
+  (a própria Celeste pelo compilador em Celeste, o jeito de usar macros num
+  arquivo). O código comum está em `lightning/Compiler/LangCompiler.cs`.
+- 31/12: tour guiado no playground, no estilo do Tour of Go (pedido do Gui):
+  28 lições em `lightning_playground/tour/`, do primeiro programa a macros e à
+  Lisp, cada uma com um programa que roda no navegador. `check_tour.py` roda
+  todas no CI.
+- Próximo: o JIT (IR → código .NET) e a medição contra a VM. Na velocidade, o
+  que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
+  `CalculateEnvShift` e as chamadas de função.

@@ -5,9 +5,10 @@
   const ta = $('#code'), hl = $('#hl'), gutter = $('#gutter'), out = $('#out'), status = $('#status');
   const sel = $('#examples'), runBtn = $('#run'), stopBtn = $('#stop'), shareBtn = $('#share');
   let errorLine = 0;
+  let storeKey = 'celeste-vm-src';
 
   // ---------- highlighting
-  const KW = new Set('var function if else for while return and or xor'.split(' '));
+  const KW = new Set('var function if else for while return and or xor macro'.split(' '));
   const LIT = new Set(['true', 'false', 'null']);
   const TY = new Set(['Table', 'OptionNew', 'OptionEmpty', 'ListInit']);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -39,7 +40,7 @@
     for (let i = 1; i <= n; i++) g += i === errorLine ? `<span class="errline">${i}</span>\n` : i + '\n';
     gutter.innerHTML = g;
     syncScroll();
-    try { localStorage.setItem('celeste-vm-src', ta.value); } catch (e) { /* private mode */ }
+    try { localStorage.setItem(storeKey, ta.value); } catch (e) { /* private mode */ }
   }
   function syncScroll() {
     hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft;
@@ -126,6 +127,7 @@
   function setBusy(b) {
     busy = b;
     runBtn.disabled = b; stopBtn.hidden = !b;
+    tourRun.disabled = b; tourStop.hidden = !b;
   }
   function finish() { setBusy(false); clearInterval(timer); }
   let mode = 'run';
@@ -160,10 +162,11 @@
     append(d.kind, d.text);
   }
   runBtn.addEventListener('click', () => go('run'));
-  stopBtn.addEventListener('click', () => {
+  function stop() {
     current++; booted = false; newWorker(); finish();
     append('err', '\n[parado]\n'); status.textContent = 'parado'; status.className = 'bad';
-  });
+  }
+  stopBtn.addEventListener('click', stop);
 
   // ---------- share by link
   const b64e = (s) => {
@@ -181,13 +184,82 @@
     setTimeout(() => { shareBtn.textContent = 'Copiar link'; }, 2000);
   });
 
-  // ---------- tabs
-  document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
-    document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== b.dataset.tab; });
-  }));
+  // ---------- tour: lessons on the left, the same editor and output on the right
+  const TOUR = JSON.parse(document.getElementById('tour-data').textContent);
+  const tourRun = $('#tour-run'), tourStop = $('#tour-stop');
+  const tidx = $('#tour-index'), ttext = $('#tour-text'), tpos = $('#tour-pos');
+  const editorEl = document.querySelector('.editor'), outputEl = document.querySelector('.output');
+  let lesson = 0, playSrc = null;
+  {
+    let g = null;
+    TOUR.forEach((l, i) => {
+      if (!g || g.label !== l.group) { g = document.createElement('optgroup'); g.label = l.group; tidx.appendChild(g); }
+      const o = document.createElement('option'); o.value = i; o.textContent = (i + 1) + '. ' + l.title; g.appendChild(o);
+    });
+  }
+  const lessonKey = (i) => 'celeste-tour-' + i;
+  function showLesson(i) {
+    lesson = Math.max(0, Math.min(TOUR.length - 1, i));
+    const l = TOUR[lesson];
+    ttext.innerHTML = `<p class="grupo">${esc(l.group)}</p><h2>${esc(l.title)}</h2>` + l.html;
+    ttext.scrollTop = 0;
+    tidx.value = lesson;
+    tpos.textContent = (lesson + 1) + ' de ' + TOUR.length;
+    $('#tour-prev').disabled = lesson === 0;
+    $('#tour-next').disabled = lesson === TOUR.length - 1;
+    storeKey = lessonKey(lesson);
+    let src = l.code;
+    try { src = localStorage.getItem(storeKey) || src; } catch (e) { /* private mode */ }
+    setCode(src); clearOut();
+    history.replaceState(null, '', location.href.split('#')[0] + '#tour/' + (lesson + 1));
+    try { localStorage.setItem('celeste-tour-pos', String(lesson)); } catch (e) { /* private mode */ }
+  }
+  tidx.addEventListener('change', () => showLesson(+tidx.value));
+  $('#tour-prev').addEventListener('click', () => showLesson(lesson - 1));
+  $('#tour-next').addEventListener('click', () => showLesson(lesson + 1));
+  tourRun.addEventListener('click', () => go('run'));
+  tourStop.addEventListener('click', stop);
+  $('#tour-reset').addEventListener('click', () => {
+    try { localStorage.removeItem(lessonKey(lesson)); } catch (e) { /* private mode */ }
+    setCode(TOUR[lesson].code); clearOut();
+  });
+  document.addEventListener('keydown', (e) => {
+    if ($('#tour').hidden || e.target === ta || e.target.tagName === 'SELECT') return;
+    if (e.key === 'PageDown') { e.preventDefault(); showLesson(lesson + 1); }
+    if (e.key === 'PageUp') { e.preventDefault(); showLesson(lesson - 1); }
+  });
 
-  // ---------- start
+  // ---------- tabs
+  let tab = 'play';
+  function showTab(name) {
+    if (name === tab) return;
+    if (busy) stop();
+    document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
+    document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== name; });
+    if (name === 'tour') {
+      if (tab === 'play') playSrc = ta.value;
+      const work = document.querySelector('#tour .work');
+      work.appendChild(editorEl); work.appendChild(outputEl);
+      let pos = 0;
+      try { pos = +(localStorage.getItem('celeste-tour-pos') || 0); } catch (e) { /* private mode */ }
+      const h = location.hash.match(/^#tour\/(\d+)/);
+      if (h) pos = +h[1] - 1;
+      showLesson(pos);
+    } else if (tab === 'tour') {
+      const play = $('#play');
+      play.appendChild(editorEl); play.appendChild(outputEl);
+      storeKey = 'celeste-vm-src';
+      if (playSrc !== null) setCode(playSrc);
+      clearOut();
+      history.replaceState(null, '', location.href.split('#')[0]);
+    }
+    tab = name;
+    try { localStorage.setItem('celeste-tab', name); } catch (e) { /* private mode */ }
+  }
+  document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  // ---------- start: a shared link opens the playground, #tour/N a lesson;
+  // otherwise the tab of the last visit, and the tour on the first one
   let start = EXAMPLES[0].src;
   const m = location.hash.match(/^#code=([\w-]+)/);
   if (m) { try { start = b64d(m[1]); } catch (e) { /* bad link */ } }
@@ -195,4 +267,9 @@
   setCode(start);
   newWorker();
   $('#reset').addEventListener('click', () => { sel.value = 0; setCode(EXAMPLES[0].src); clearOut(); });
+  let first = 'tour';
+  try { first = localStorage.getItem('celeste-tab') || 'tour'; } catch (e) { /* private mode */ }
+  if (m) first = 'play';
+  if (/^#tour/.test(location.hash)) first = 'tour';
+  if (first !== 'play') showTab(first);
 })();

@@ -8,6 +8,10 @@ aqui ela roda no seu navegador, compilada para WebAssembly.
 Esta página roda o branch `main-claude` de guiprada/lightning. A Celeste next,
 a próxima versão com tipos estáticos e posse, tem o próprio playground.
 
+Para aprender, comece pela aba **Tour**: lições curtas, cada uma com um
+programa para rodar e mudar, do primeiro `write_line` até macros e uma Lisp
+escrita em Celeste.
+
 ## Em poucas linhas
 
 | Assunto | Como é |
