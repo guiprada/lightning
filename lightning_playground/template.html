@@ -97,6 +97,38 @@ main > section[hidden] { display: none !important; }
   main { height: auto; } main > section { height: auto; }
   .bar .hint { display: none; }
 }
+
+/* IDE */
+#ide { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+#ide .bar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+.igrid { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1.2fr) minmax(0, 1fr); min-height: 0; }
+.ilist { border-right: 1px solid var(--line); overflow: auto; padding: 8px 0; }
+.ilist h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 14px 4px; }
+#ide-defs { list-style: none; margin: 0; padding: 0; }
+#ide-defs li { padding: 4px 14px; cursor: pointer; font: 13.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ide-defs li.on { background: var(--sel); }
+#ide-defs li .kind { color: var(--muted); font-size: 11px; margin-left: 6px; }
+#ide-state { margin: 0; padding: 0 14px; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+#ide-state dt { color: var(--t); margin-top: 4px; }
+#ide-state dd { margin: 0 0 0 10px; color: var(--ink); word-break: break-word; }
+.ipane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.ipane:last-child { border-right: 0; }
+.ihead { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.ihead .grow { flex: 1; }
+.ihead button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+.ihead button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.ihead button:disabled { opacity: .5; cursor: default; }
+#ide-msg.bad, #ide-status.bad { color: var(--err); } #ide-msg.ok, #ide-status.ok { color: var(--ok); }
+#ide-code, #ide-snippet { flex: 1; min-height: 0; margin: 0; padding: 12px 14px; border: 0; resize: none; outline: none; background: var(--code-bg); color: var(--ink);
+  font: 14px/1.6 ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; tab-size: 4; white-space: pre; }
+#ide-snippet { flex: 0 0 38%; border-bottom: 1px solid var(--line); }
+#ide-out { flex: 1; margin: 0; padding: 10px 14px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 13.5px/1.55 ui-monospace, Menlo, Consolas, monospace; }
+#ide-out .err { color: var(--err); } #ide-out .ret { color: var(--ok); font-weight: 600; }
+@media (max-width: 900px) {
+  .igrid { grid-template-columns: 1fr; grid-template-rows: auto minmax(240px, 1fr) minmax(300px, 1fr); }
+  .ilist { border-right: 0; border-bottom: 1px solid var(--line); max-height: 220px; }
+  #ide { height: auto; }
+}
 </style>
 </head>
 <body>
@@ -105,6 +137,7 @@ main > section[hidden] { display: none !important; }
   <nav>
     <button data-tab="tour">Tour</button>
     <button class="on" data-tab="play">Playground</button>
+    <button data-tab="ide">IDE</button>
     <button data-tab="lang">A linguagem</button>
     <button data-tab="grammar">Gramática</button>
   </nav>
@@ -150,6 +183,37 @@ main > section[hidden] { display: none !important; }
     </div>
   </div>
 </section>
+<section id="ide" hidden>
+  <div class="bar">
+    <button id="ide-new">Nova definição</button>
+    <button id="ide-up" title="Subir a definição">↑</button>
+    <button id="ide-down" title="Descer a definição">↓</button>
+    <button id="ide-del">Apagar</button>
+    <span class="sep"></span>
+    <button id="ide-save">Salvar imagem</button>
+    <button id="ide-open">Abrir imagem</button>
+    <input type="file" id="ide-file" accept=".json,application/json" hidden>
+    <button id="ide-fresh">Imagem nova</button>
+    <span class="hint">a imagem fica guardada neste navegador · Ctrl+S aceita · Ctrl+Enter roda</span>
+  </div>
+  <div class="igrid">
+    <aside class="ilist">
+      <h3>Definições</h3>
+      <ul id="ide-defs"></ul>
+      <h3>Estado</h3>
+      <dl id="ide-state"></dl>
+    </aside>
+    <div class="ipane">
+      <div class="ihead"><span id="ide-name">Definição</span><span class="grow"></span><span id="ide-msg"></span><button id="ide-accept" class="primary">Aceitar</button></div>
+      <textarea id="ide-code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Definição"></textarea>
+    </div>
+    <div class="ipane">
+      <div class="ihead"><span>Área de trabalho</span><span class="grow"></span><span id="ide-status"></span><button id="ide-print">Mostrar</button><button id="ide-run" class="primary">Rodar</button><button id="ide-stop" hidden>Parar</button></div>
+      <textarea id="ide-snippet" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Área de trabalho"></textarea>
+      <pre id="ide-out"></pre>
+    </div>
+  </div>
+</section>
 <section id="lang" hidden><div class="doc-scroll"><div class="doc">
 @@LANG@@
 </div></div></section>
@@ -163,5 +227,6 @@ main > section[hidden] { display: none !important; }
 <script type="application/json" id="tour-data">@@TOUR@@</script>
 <noscript><p style="padding:20px">O playground precisa de JavaScript ligado.</p></noscript>
 <script src="app.js"></script>
+<script src="ide.js"></script>
 </body>
 </html>

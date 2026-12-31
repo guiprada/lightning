@@ -1,6 +1,8 @@
 // Runs the Celeste (Lightning) VM (.NET compiled to WebAssembly) off the page's thread.
 // Messages in:  {id, src}
 // Messages out: {id, kind: 'out'|'err', text}  then  {id, kind: 'done', ok, value, ms}
+// The IDE sends {id, imagem: {definicoes, estado, codigo}} and gets back one
+// {id, kind: 'imagem', result}.
 import { dotnet } from './framework/dotnet.js';
 
 let ready = null;
@@ -44,10 +46,18 @@ function boot() {
 }
 
 self.onmessage = async (ev) => {
-  const { id, src, nativo } = ev.data;
+  const { id, src, nativo, imagem } = ev.data;
   try {
     const P = await boot();
     P.SetNative(nativo !== false);
+    if (imagem) {
+      // the IDE: {definicoes, estado, codigo} -> one 'imagem' message
+      const t0 = performance.now();
+      const r = JSON.parse(P.RunImage(imagem.definicoes, JSON.stringify(imagem.estado || {}), imagem.codigo || ''));
+      r.ms = performance.now() - t0;
+      postMessage({ id, kind: 'imagem', result: r });
+      return;
+    }
     const t0 = performance.now();
     const text = P.Run(src);
     const ms = performance.now() - t0;

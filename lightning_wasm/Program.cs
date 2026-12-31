@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
+using System.Text;
+using System.Text.Json;
 
 using lightningAST;
 using lightningChunk;
@@ -164,6 +166,64 @@ public static partial class Playground
             Console.SetOut(previous);
             Prelude.OutputWriter = null;
         }
+    }
+
+    // The IDE: runs p_snippet over an image (see lightningCompiler.Image).
+    // p_state is a JSON object, name -> Celeste literal. Returns JSON:
+    // {ok, saida, valor, erro, estado: {name: literal}, nomes: [[name, kind]], wasm}.
+    [JSExport]
+    public static string RunImage(string p_definitions, string p_state, string p_snippet)
+    {
+        StringWriter output = new StringWriter();
+        TextWriter previous = Console.Out;
+        Console.SetOut(output);
+        Prelude.OutputWriter = output;
+        Image.Result result;
+        lastNative = "";
+        try
+        {
+            Dictionary<string, string> state = new Dictionary<string, string>();
+            if (!string.IsNullOrWhiteSpace(p_state))
+                using (JsonDocument doc = JsonDocument.Parse(p_state))
+                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                        if (p.Value.ValueKind == JsonValueKind.String)
+                            state[p.Name] = p.Value.GetString();
+            result = Image.Run(p_definitions, state, p_snippet, AttachNative);
+        }
+        catch (Exception e)
+        {
+            result = new Image.Result { Error = e.Message };
+        }
+        finally
+        {
+            Console.SetOut(previous);
+            Prelude.OutputWriter = null;
+        }
+        using MemoryStream buffer = new MemoryStream();
+        using (Utf8JsonWriter w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteBoolean("ok", result.Ok);
+            w.WriteString("saida", output.ToString());
+            w.WriteString("valor", result.Value);
+            w.WriteString("erro", result.Error);
+            w.WriteString("wasm", lastNative);
+            w.WriteStartObject("estado");
+            foreach (KeyValuePair<string, string> e in result.State)
+                w.WriteString(e.Key, e.Value);
+            w.WriteEndObject();
+            w.WriteStartArray("nomes");
+            foreach (KeyValuePair<string, string> n in result.Names)
+            {
+                w.WriteStartArray();
+                w.WriteStringValue(n.Key);
+                w.WriteStringValue(n.Value);
+                w.WriteEndArray();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     static string RunChunk(StringWriter p_output, Chunk p_chunk)

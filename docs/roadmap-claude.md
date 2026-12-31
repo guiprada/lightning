@@ -100,6 +100,12 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   closures) em um arquivo, como no Smalltalk. Editar uma função muda a imagem
   viva.
 - Publicada como página estática, igual ao playground da Celeste next.
+- Feito (31/12): a aba IDE do playground. A imagem são as definições (cada
+  função ou variável global em separado) e os valores das variáveis, escritos
+  como literais Celeste (lightning/Compiler/Image.cs). Cada rodada compila as
+  definições, devolve os valores, roda a área de trabalho e lê os valores de
+  volta. Salva no navegador e em arquivo .json. Falta: guardar closures e
+  tabelas com protótipo, um inspetor de objetos, e módulos dentro da imagem.
 
 ## Fora deste branch
 

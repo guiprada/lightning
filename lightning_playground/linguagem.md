@@ -60,3 +60,26 @@ Cada programa roda quando a página abre, e a saída aparece logo abaixo dele (o
 no elemento que `data-saida` aponta). Pelo JavaScript, `Celeste.run(fonte)`
 devolve uma Promise com `{ok, saida, valor, ms}`. A página `exemplo.html`, ao
 lado do playground, mostra os três jeitos.
+
+## A IDE e a imagem
+
+A aba **IDE** guarda um programa como uma imagem, no jeito do Smalltalk: cada
+função ou variável global é uma definição que você edita sozinha, e os valores
+das variáveis ficam guardados entre uma rodada e outra. À esquerda ficam as
+definições e o estado; no meio, a definição escolhida; à direita, a área de
+trabalho.
+
+- **Aceitar** (Ctrl+S) troca a definição na imagem, mas só se o programa todo
+  ainda compilar e rodar. Uma definição com erro fica de fora e a imagem
+  continua com a versão anterior.
+- **Rodar** (Ctrl+Enter) roda a área de trabalho sobre a imagem. O que ela
+  muda nas variáveis fica guardado; se a rodada der erro, o estado não muda.
+- **Mostrar** (Ctrl+Shift+Enter) avalia só a linha do cursor, ou o trecho
+  selecionado, e mostra o valor.
+- A imagem fica guardada neste navegador. **Salvar imagem** baixa um arquivo
+  `.json`, e **Abrir imagem** carrega um de volta.
+
+Ficam guardados inteiros, números com vírgula, textos, booleanos e listas e
+tabelas feitas deles. Uma closure ou uma tabela com protótipo volta ao valor
+que a definição dá. Trocar `var contador = 0` por `var contador = 10` não muda
+o valor guardado; apague a definição e crie de novo para começar do zero.
