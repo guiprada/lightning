@@ -1,0 +1,60 @@
+// Funções compiladas pelo JIT (LIGHTNING_JIT=1) com variáveis inteiras viram
+// código com longs; chamadas com outros tipos têm que continuar certas. Sem o
+// JIT o resultado tem que ser o mesmo.
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+
+// argumentos inteiros nas primeiras chamadas, depois floats e strings
+function dobra_mais(x, y) { return x + x + y }
+for (var i = 0; i < 5; i++)
+    assert(dobra_mais(i, 1), i * 2 + 1, "inteiros, rodada " .. i)
+assert(dobra_mais(1.5, 0.5), 3.5, "floats depois de inteiros")
+assert(dobra_mais(10, 3), 23, "inteiros de novo")
+
+function junta(a, b) { return a .. b }
+assert(junta(1, 2), "12", "concatenação de inteiros")
+assert(junta(3, 4), "34", "concatenação de inteiros de novo")
+assert(junta("x", "y"), "xy", "concatenação de strings depois")
+
+// variável que começa inteira e recebe outro tipo: fica como Unit
+function mistura(n)
+{
+    var v = 0
+    var k = 0
+    while (k < n)
+    {
+        v = v + 1
+        k = k + 1
+    }
+    if (n > 3)
+        v = "muito"
+    return v
+}
+assert(mistura(2), 2, "variável inteira")
+assert(mistura(3), 3, "variável inteira de novo")
+assert(mistura(5), "muito", "variável que vira string")
+
+// contas com estouro dão a volta, como na VM
+function soma_grande(a, b) { var r = a + b; return r }
+assert(soma_grande(1, 2), 3, "soma pequena")
+assert(soma_grande(9223372036854775807, 1), -9223372036854775807 - 1, "estouro")
+assert(soma_grande(9223372036854775807, 1), -9223372036854775807 - 1, "estouro de novo")
+
+// recursão com inteiros
+function fib(n)
+{
+    if (n < 2)
+        return n
+    return fib(n - 1) + fib(n - 2)
+}
+assert(fib(20), 6765, "fib")
+
+// comparações entre inteiros e floats
+function menor(a, b) { if (a < b) return true; return false }
+assert(menor(1, 2), true, "menor inteiros")
+assert(menor(3, 2), false, "não menor inteiros")
+assert(menor(1.5, 2.5), true, "menor floats")
+assert(menor(3, 2), false, "inteiros depois dos floats")
+
+return assert_counter.get_error_counter()

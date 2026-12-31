@@ -374,7 +374,7 @@ namespace lightningVM
                         stack.Push(p_args[i]);
 
                 FunctionUnit jit_func = (FunctionUnit)p_callable.heapUnitValue;
-                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (jit_func.Jitted != null || Jit.Warm(jit_func)))
+                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (jit_func.Jitted != null || Jit.Warm(jit_func, this)))
                 {
                     jitDepth++;
                     Unit jit_result = jit_func.Jitted(this);
@@ -575,7 +575,7 @@ namespace lightningVM
                 FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
                 if (p_argc != this_func.Arity && p_argc != ChunkText.CallArgsUnknown)
                     ArgumentCountError(this_func, p_argc);
-                if (jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func)))
+                if (jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func, this)))
                 {
                     jitDepth++;
                     Unit result = this_func.Jitted(this);
@@ -646,6 +646,16 @@ namespace lightningVM
         }
 
         public int JitEnv() { return variables.Env; }
+        public int JitStackCount() { return stack.top; }
+        public Unit JitPeek(int p_n) { return stack.Peek(p_n); }
+
+        // A specialized function refused a call: run this call in the
+        // interpreter (the arguments are on the VM stack) and rebuild it.
+        public Unit JitFallback(FunctionUnit p_function)
+        {
+            Jit.FunctionGuardFailed(p_function);
+            return RunNested(p_function);
+        }
         public bool JitHasUpvalue(int p_index, int p_env) { return registeredUpValues.Has((Operand)p_index, p_env); }
         public Unit JitLoadVariableAt(int p_index, int p_env) { return variables.GetAt(p_index, p_env); }
         public void JitStoreVariable(Unit p_value, int p_index, int p_env) { variables.SetAt(p_value, p_index, p_env); }
@@ -1658,7 +1668,7 @@ namespace lightningVM
                                 if (instruction.opA != this_func.Arity && instruction.opA != ChunkText.CallArgsUnknown)
                                     ArgumentCountError(this_func, instruction.opA);
 
-                                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func)))
+                                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func, this)))
                                 {
                                     jitDepth++;
                                     Unit jit_result = this_func.Jitted(this);

@@ -61,6 +61,17 @@ snapshot, porque o laço já trabalha sobre os envs da VM). O que a VM guarda
 quando o laço fica quente é lido na thread do programa (`TakeSnapshot`); o
 laço é montado e compilado no pool.
 
+Nas funções compiladas inteiras a especialização é estática, porque uma
+função compilada não tem como voltar para o interpretador no meio: quando a
+função fica quente, o JIT anota quais argumentos daquela chamada são
+inteiros (funções de 1 a 3 parâmetros) e quais constantes inteiras ela
+carrega. Monta o código com todas as variáveis como `long` e tira desse grupo
+cada variável que recebe algo que não é inteiro com certeza, montando de novo
+até nenhuma sair (algumas rodadas; montar é barato perto do `Compile()`). Na
+entrada, a função confere os argumentos e as constantes; uma chamada com
+outros tipos roda no interpretador, e a função é refeita só com `Unit`s
+(`Jit.FunctionGuardFailed`). Closures ficam sem especialização.
+
 Uma comparação seguida de `JUMP_IF_NOT_TRUE` vira um único teste num `bool`
 .NET, sem criar o `Bool` da Celeste. Com o JIT ligado, o compilador de
 expressões é carregado numa thread do pool logo no início, enquanto o
@@ -128,6 +139,9 @@ Com os inteiros sem caixa (31/12, 5 rodadas):
 | `closures` | 238 a 246 ms | 224 a 230 ms |
 | `strings` | 119 a 128 ms | 129 a 136 ms |
 
+Com os tipos também dentro das funções: `fib` 140 para 122 ms, e o laço de
+`laco` dentro de uma função 54 para 40 ms (VM: 350 ms).
+
 O mesmo laço de `laco` (3 milhões de voltas) em outras linguagens, na mesma
 máquina: Python 298 ms, Node 21 ms, Go 2 ms. Na Celeste, uns 30 dos 41 ms
 ainda são a compilação, que roda enquanto o interpretador começa o laço.
@@ -154,5 +168,5 @@ cada coisa compilada.
 - compilar menos: esperar mais chamadas antes de compilar uma função
   (`LIGHTNING_JIT_THRESHOLD`, hoje 2) ou compilar só os trechos quentes de uma
   função grande;
-- especializar tipos também nas funções compiladas inteiras (hoje só nos
-  laços) e para floats.
+- especializar floats também, e argumentos de funções com mais de 3
+  parâmetros.

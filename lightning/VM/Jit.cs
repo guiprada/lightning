@@ -85,20 +85,73 @@ namespace lightningVM
 
         // Counts a call; compiles the function when it gets hot. True when
         // p_function.Jitted is ready.
-        public static bool Warm(FunctionUnit p_function)
+        public static bool Warm(FunctionUnit p_function, VM p_vm = null)
         {
             if (p_function.JitFailed)
                 return false;
             if (++p_function.JitCalls != Threshold)
                 return p_function.Jitted != null;
             int version = p_function.JitVersion;
+            // the arguments of this call (on the VM stack) and the constants
+            // the function loads, read here on the program's thread
+            FunctionSnapshot snap = p_vm == null || p_function.JitPlain ? null : TakeFunctionSnapshot(p_function, p_vm);
             if (Background)
             {
-                System.Threading.ThreadPool.UnsafeQueueUserWorkItem(_ => Build(p_function, version), null);
+                System.Threading.ThreadPool.UnsafeQueueUserWorkItem(_ => Build(p_function, version, snap), null);
                 return false;
             }
-            Build(p_function, version);
+            Build(p_function, version, snap);
             return p_function.Jitted != null;
+        }
+
+        // What a function is specialized to: the integer arguments of the call
+        // that made it hot and the integer constants it loads.
+        public class FunctionSnapshot
+        {
+            public bool[] IntArguments;
+            public Dictionary<int, long> Constants = new Dictionary<int, long>();
+        }
+
+        static FunctionSnapshot TakeFunctionSnapshot(FunctionUnit p_function, VM p_vm)
+        {
+            List<Instruction> body = p_function.Body;
+            foreach (Instruction ins in body)
+                if (ins.opCode == OpCode.CLOSE_CLOSURE)
+                    return null; // closures keep the plain code (their entry opens the upvalue env)
+            FunctionSnapshot snap = new FunctionSnapshot();
+            int arity = p_function.Arity;
+            snap.IntArguments = new bool[arity];
+            if (arity >= 1 && arity <= MaxDirectArity && p_vm.JitStackCount() >= arity)
+                for (int i = 0; i < arity; i++)
+                    snap.IntArguments[i] = p_vm.JitPeek(i).IsInteger;
+            foreach (Instruction ins in body)
+                if (ins.opCode == OpCode.LOAD_DATA && !snap.Constants.ContainsKey(ins.opA))
+                {
+                    Unit value = p_vm.JitData(ins.opA);
+                    if (value.IsInteger)
+                        snap.Constants[ins.opA] = value.integerValue;
+                }
+            return snap;
+        }
+
+        // A specialized function was called with other types (or its
+        // constants changed): it is rebuilt with plain Units.
+        public static void FunctionGuardFailed(FunctionUnit p_function)
+        {
+            lock (Rejected)
+            {
+                if (p_function.JitPlain)
+                    return;
+                p_function.JitPlain = true;
+                p_function.JitVersion++;
+                p_function.Jitted = null;
+                p_function.Direct1 = null;
+                p_function.Direct2 = null;
+                p_function.Direct3 = null;
+                p_function.JitCalls = Threshold - 1;
+                p_function.JitFailed = false;
+                GuardRebuilds++;
+            }
         }
 
         // Back jumps before a loop is compiled. A loop is compiled where it
@@ -255,7 +308,7 @@ namespace lightningVM
             }
         }
 
-        static void Build(FunctionUnit p_function, int p_version)
+        static void Build(FunctionUnit p_function, int p_version, FunctionSnapshot p_snap)
         {
             Func<VM, Unit> compiled = null;
             Delegate direct = null;
@@ -263,7 +316,7 @@ namespace lightningVM
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
-                compiled = Compile(p_function, out reason, out direct);
+                compiled = Compile(p_function, p_snap, out reason, out direct);
             }
             catch (Exception e)
             {
@@ -459,7 +512,39 @@ namespace lightningVM
         // arguments.
         public static Func<VM, Unit> Compile(FunctionUnit p_function, out string rejectReason, out Delegate p_direct)
         {
-            return (Func<VM, Unit>)Emit(p_function, new List<Instruction>(p_function.Body), -1, null, out rejectReason, out p_direct);
+            return Compile(p_function, null, out rejectReason, out p_direct);
+        }
+
+        // With a snapshot, the function's variables become longs when every
+        // value they get is an integer: the code is built with all of them as
+        // longs, and built again without each one that got something else,
+        // until none does (a few rounds; building is cheap next to the .NET
+        // compile). Integer arguments and constants are checked on entry; a
+        // call with other types runs in the interpreter, and the function is
+        // rebuilt with Units (FunctionGuardFailed).
+        public static Func<VM, Unit> Compile(FunctionUnit p_function, FunctionSnapshot p_snap, out string rejectReason, out Delegate p_direct)
+        {
+            List<Instruction> body = new List<Instruction>(p_function.Body);
+            if (p_snap == null)
+                return (Func<VM, Unit>)Emit(p_function, body, -1, null, out rejectReason, out p_direct);
+            FunctionTypes types = new FunctionTypes { Snap = p_snap };
+            for (int round = 0; round < 8; round++)
+            {
+                types.Retry = false;
+                object built = Emit(p_function, body, -1, types, out rejectReason, out p_direct, false);
+                if (built == null)
+                    return null;
+                if (!types.Retry)
+                    return (Func<VM, Unit>)Emit(p_function, body, -1, types, out rejectReason, out p_direct, true);
+            }
+            return (Func<VM, Unit>)Emit(p_function, body, -1, null, out rejectReason, out p_direct);
+        }
+
+        class FunctionTypes
+        {
+            public FunctionSnapshot Snap;
+            public HashSet<long> Demoted = new HashSet<long>(); // locals that stay Units
+            public bool Retry;
         }
 
         // A loop: the code from the target of the JUMP_BACK at p_back to
@@ -479,7 +564,7 @@ namespace lightningVM
         // written back to the VM and the interpreter goes on after it).
         public static Expression<Func<VM, int>> PrepareLoop(List<Instruction> p_body, int p_back, LoopSnapshot p_snap, out string rejectReason)
         {
-            return (Expression<Func<VM, int>>)Emit(null, p_body, p_back, p_snap, out rejectReason, out _);
+            return (Expression<Func<VM, int>>)Emit(null, p_body, p_back, p_snap, out rejectReason, out _, false);
         }
 
         static readonly System.Reflection.ConstructorInfo UnitFromInteger = typeof(Unit).GetConstructor(new[] { typeof(Integer) });
@@ -488,8 +573,10 @@ namespace lightningVM
             return p_value.Type == typeof(long) ? Expression.New(UnitFromInteger, p_value) : p_value;
         }
 
-        static object Emit(FunctionUnit p_function, List<Instruction> body, int p_back, LoopSnapshot p_snap, out string rejectReason, out Delegate p_direct)
+        static object Emit(FunctionUnit p_function, List<Instruction> body, int p_back, object p_spec, out string rejectReason, out Delegate p_direct, bool p_compile = true)
         {
+            LoopSnapshot p_snap = p_spec as LoopSnapshot;
+            FunctionTypes ftypes = p_spec as FunctionTypes;
             rejectReason = null;
             p_direct = null;
             bool is_loop = p_back >= 0;
@@ -634,7 +721,7 @@ namespace lightningVM
                 if (outer.Count > 0)
                     code.Add(Expression.IfThen(shared, LoadAll()));
             }
-            if (outer.Count > 0 || constants.Count > 0)
+            if (is_loop && (outer.Count > 0 || constants.Count > 0))
             {
                 code.Add(Expression.Assign(entry_env, Call(vm, "JitEnv")));
                 // entry guards: the loop starts only with the types it was
@@ -664,11 +751,14 @@ namespace lightningVM
                     any = Expression.OrElse(any, Call(vm, "JitHasUpvalue", OuterIndex(key), OuterEnv(key)));
                 code.Add(Expression.Assign(shared, any));
             }
-            if (constants.Count > 0 && outer.Count == 0)
+            if (is_loop && constants.Count > 0 && outer.Count == 0)
             {
                 variables.Add(entry_env);
                 variables.Add(shared);
             }
+            if (ftypes != null)
+                foreach (KeyValuePair<int, long> c in ftypes.Snap.Constants)
+                    constants[c.Key] = c.Value;
             List<ParameterExpression> pending = new List<ParameterExpression>();
 
             // With a direct entry the arguments start as the pending stack,
@@ -678,20 +768,58 @@ namespace lightningVM
             bool is_direct = arity >= 1 && arity <= MaxDirectArity;
             List<ParameterExpression> arguments = new List<ParameterExpression>();
             if (is_direct)
-            {
                 for (int i = 0; i < arity; i++)
                     arguments.Add(Expression.Parameter(U, "a" + i));
-                for (int i = arity - 1; i >= 0; i--)
-                    pending.Add(arguments[i]);
+            if (ftypes != null)
+            {
+                // entry guards: a call with other types goes to the interpreter
+                // (the arguments back on the VM stack, first on top)
+                List<Expression> fallback = new List<Expression>();
+                if (is_direct)
+                    for (int i = arity - 1; i >= 0; i--)
+                        fallback.Add(Call(vm, "JitPush", arguments[i]));
+                fallback.Add(Expression.Return(ret, Call(vm, "JitFallback", Expression.Constant(p_function))));
+                Expression refuse = Expression.Block(fallback);
+                if (is_direct)
+                    for (int i = 0; i < arity; i++)
+                        if (ftypes.Snap.IntArguments[i])
+                            code.Add(Expression.IfThen(Expression.Not(Expression.Property(arguments[i], "IsInteger")), refuse));
+                foreach (KeyValuePair<int, long> c in constants)
+                {
+                    ParameterExpression t = Expression.Variable(U, "d" + c.Key);
+                    variables.Add(t);
+                    code.Add(Expression.Assign(t, Call(vm, "JitData", Expression.Constant(c.Key))));
+                    code.Add(Expression.IfThen(Expression.OrElse(Expression.Not(Expression.Property(t, "IsInteger")),
+                        Expression.NotEqual(Expression.Field(t, "integerValue"), Expression.Constant(c.Value))), refuse));
+                }
             }
+            if (is_direct)
+                for (int i = arity - 1; i >= 0; i--)
+                {
+                    if (ftypes != null && ftypes.Snap.IntArguments[i])
+                    {
+                        ParameterExpression l = Expression.Variable(typeof(long), "la" + i);
+                        variables.Add(l);
+                        code.Add(Expression.Assign(l, Expression.Field(arguments[i], "integerValue")));
+                        pending.Add(l);
+                    }
+                    else
+                        pending.Add(arguments[i]);
+                }
 
+            long LocalKey(Scope[] p_state, int p_index, int p_shift)
+            {
+                int id = p_state[p_state.Length - 1 - p_shift].id;
+                return ((long)id << 16) | (uint)p_index;
+            }
             ParameterExpression Local(Scope[] p_state, int p_index, int p_shift)
             {
                 int id = p_state[p_state.Length - 1 - p_shift].id;
                 long key = ((long)id << 16) | (uint)p_index;
                 if (!locals.TryGetValue(key, out ParameterExpression local))
                 {
-                    local = Expression.Variable(U, "v" + id + "_" + p_index);
+                    bool as_long = ftypes != null && !ftypes.Demoted.Contains(key);
+                    local = Expression.Variable(as_long ? typeof(long) : U, "v" + id + "_" + p_index);
                     locals[key] = local;
                     variables.Add(local);
                 }
@@ -743,6 +871,11 @@ namespace lightningVM
                 pending.Clear();
             }
             bool IsLong(Expression p_value) { return p_value.Type == typeof(long); }
+            void Demote(long p_key)
+            {
+                if (ftypes != null && ftypes.Demoted.Add(p_key))
+                    ftypes.Retry = true;
+            }
             // shared by every fused comparison and checked assignment
             ParameterExpression condition = null;
             ParameterExpression assigned = null;
@@ -879,16 +1012,49 @@ namespace lightningVM
                     case OpCode.LOAD_FALSE: Push(Op("Bool", Expression.Constant(false))); break;
                     case OpCode.DECLARE_VARIABLE:
                         {
-                            Expression v = Pop();
+                            Expression raw = PopRaw();
                             Scope[] after = states[pc + 1];
                             ParameterExpression local = Local(after, after[after.Length - 1].count - 1, 0);
-                            code.Add(Expression.Assign(local, Op("CheckValue", v)));
+                            if (IsLong(local))
+                            {
+                                if (IsLong(raw)) code.Add(Expression.Assign(local, raw));
+                                else
+                                {
+                                    Demote(LocalKey(after, after[after.Length - 1].count - 1, 0));
+                                    code.Add(Op("CheckValue", Box(raw)));
+                                }
+                            }
+                            else
+                                code.Add(Expression.Assign(local, Op("CheckValue", Box(raw))));
                             break;
                         }
                     case OpCode.ASSIGN_VARIABLE:
                         {
-                            Expression v = Op("CheckValue", Pop());
                             ParameterExpression local = Local(state, ins.opA, ins.opB);
+                            if (IsLong(local))
+                            {
+                                Expression raw = PopRaw();
+                                Expression r = null;
+                                if (IsLong(raw))
+                                    switch (ins.opC)
+                                    {
+                                        case VM.ASSIGN: r = raw; break;
+                                        case VM.ADDITION_ASSIGN: r = Expression.Add(local, raw); break;
+                                        case VM.SUBTRACTION_ASSIGN: r = Expression.Subtract(local, raw); break;
+                                        case VM.MULTIPLICATION_ASSIGN: r = Expression.Multiply(local, raw); break;
+                                    }
+                                if (r == null)
+                                {
+                                    // not an integer for sure: this local stays a Unit
+                                    Demote(LocalKey(state, ins.opA, ins.opB));
+                                    Push(Box(local));
+                                    break;
+                                }
+                                code.Add(Expression.Assign(local, r));
+                                Push(local);
+                                break;
+                            }
+                            Expression v = Op("CheckValue", Pop());
                             switch (ins.opC)
                             {
                                 case VM.ASSIGN: code.Add(Expression.Assign(local, v)); break;
@@ -1151,6 +1317,8 @@ namespace lightningVM
                 return Expression.Lambda<Func<VM, int>>(Expression.Block(typeof(int), variables, code), "jit_loop_" + first, new[] { vm });
             }
             code.Add(Expression.Label(ret, Op("Void")));
+            if (!p_compile)
+                return code; // a round that only finds which locals stay Units
             Expression block = Expression.Block(U, variables, code);
             if (!is_direct)
                 return Expression.Lambda<Func<VM, Unit>>(block, "jit_" + p_function.Name, new[] { vm }).Compile();

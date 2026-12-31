@@ -341,5 +341,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   código de máquina, não a montagem das árvores. IL direto quase não ajudaria;
   saiu da lista. `LIGHTNING_JIT_STATS` agora separa esses tempos, e
   `LIGHTNING_JIT_THRESHOLD` e `LIGHTNING_JIT_SIZES` ajudam a medir.
-- Próximo: especialização de tipos nas funções e compilar menos código (ver
+- 31/12: inteiros sem caixa também nas funções compiladas: argumentos e
+  constantes inteiras com guarda na entrada (outros tipos vão para o
+  interpretador e a função é refeita sem tipos), e variáveis que só recebem
+  inteiros viram `long`. `fib` 140 para 122 ms. Teste novo em
+  `linguagem/tipos_jit.ltn`.
+- Próximo: compilar menos código nas funções grandes e floats (ver
   `docs/jit.md`).

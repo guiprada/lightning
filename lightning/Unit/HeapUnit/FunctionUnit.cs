@@ -33,6 +33,8 @@ namespace lightningUnit
         public int[] LoopHits;
         public Func<lightningVM.VM, int>[] Loops;
         public int[] LoopGuardFails;
+        // compiled with Units only (a call broke its type guards)
+        public bool JitPlain;
 
         public void InvalidateJit()
         {
