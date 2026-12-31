@@ -1,0 +1,41 @@
+// As funções da tabela math: no wasm, math.sqroot é a raiz do próprio wasm, e
+// as outras chamam o host (celeste.math, celeste.mathi). Aqui o host é o
+// JavaScript, que pode errar o último dígito; no playground é o .NET, com o
+// valor igual ao da VM.
+// confere: onda(0.5)
+// confere: arredonda(2.7)
+// confere: arredonda(-2.7)
+// confere: potencia(2, 10)
+// confere: potencia(2.0, 0.5)
+// confere: raiz_cubica(27.0)
+// confere: logs(100.0)
+// confere: resto(17, 5)
+// confere: quociente(17, 5)
+// confere: digitos(9876543)
+// confere: angulo(1.0, 1.0)
+// confere: serie(20)
+function onda(x) { return math.sin(x) * math.cos(x) + math.tan(x / 4.0) }
+function potencia(a, b) { return math.pow(a, b) }
+function raiz_cubica(x) { return math.root(x, 3) }
+function logs(x) { return math.log(x, 10) + math.ln(x) + math.log10(x) + math.exp(1.0) }
+function resto(a, b) { return math.mod(a, b) }
+function quociente(a, b) { return math.idiv(a, b) }
+function digitos(n) {
+    var soma = 0
+    while (n > 0) {
+        soma = soma + math.mod(n, 10)
+        n = math.idiv(n, 10)
+    }
+    return soma
+}
+function arredonda(x) { return to_integer(x) + to_integer(to_float(3) * 0.5) }
+function angulo(x, y) { return math.atan(y / x) * 180.0 / math.pi }
+function serie(n) {
+    var s = 0.0
+    var i = 1
+    while (i <= n) {
+        s = s + math.sin(to_float(i)) / to_float(i)
+        i = i + 1
+    }
+    return s
+}

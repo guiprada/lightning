@@ -16,10 +16,11 @@ const call = (name, ...args) => {
   }
 };
 setModuleImports('celeste-wasm', {
-  load: (bytes) => { try { native = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}); return true; } catch (e) { console.log('load failed', e.message); native = null; return false; } },
+  load: (bytes) => { try { native = new WebAssembly.Instance(new WebAssembly.Module(bytes), { celeste: { math: (f, a, b) => P.MathOp(f, a, b), mathi: (f, a, b) => P.MathOpInteger(f, a, b) } }); return true; } catch (e) { console.log('load failed', e.message); native = null; return false; } },
   call0: (n) => call(n), call1: (n, a) => call(n, a), call2: (n, a, b) => call(n, a, b), call3: (n, a, b, c) => call(n, a, b, c),
 });
-const P = (await getAssemblyExports(getConfig().mainAssemblyName)).Playground;
+let P = null;
+P = (await getAssemblyExports(getConfig().mainAssemblyName)).Playground;
 for (const [p, s] of Object.entries(JSON.parse(fs.readFileSync('/tmp/site/modulos.json', 'utf8')))) P.AddModule(p, s);
 function run(src, nat) {
   P.SetNative(nat);
@@ -73,6 +74,26 @@ if (mv.out !== mw.out) console.log('DIFF mandel');
 const hyp = 'function hyp(x, y) { return math.sqroot(x * x + y * y) }\nwrite_line(hyp(3, 4))\nwrite_line(hyp(1.5, 2.0))\nreturn hyp(0.1, 0.2)';
 const hv = run(hyp, false), hw = run(hyp, true);
 console.log('hyp', hv.out, '|', hw.out, hw.wasm, hv.out === hw.out ? 'igual' : 'DIFF');
+// math.sin and the others through the .NET: the same digits with wasm on or off
+const ondas = `function onda(x) { return math.sin(x) * math.cos(x * 0.3) + math.exp(x / 50.0) + math.pow(x, 1.5) }
+function digitos(n) { var s = 0
+    while (n > 0) { s = s + math.mod(n, 10)
+        n = math.idiv(n, 10) }
+    return s }
+function soma_ondas(n) { var s = 0.0
+    var i = 0
+    while (i < n) { s = s + onda(to_float(i) * 0.01)
+        i = i + 1 }
+    return s }
+write_line(soma_ondas(200000))
+write_line(digitos(9876543210))
+function conv(x) { return to_integer(x) }
+var grande = 1000000000000.0 * 1000000000000.0 * 1000000000000.0
+write_line(conv(-2.7) .. " " .. conv(grande) .. " " .. conv(-grande) .. " " .. conv(0.0 / 0.0) .. " " .. conv(grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande * grande))
+return onda(1.234)`;
+const ov = run(ondas, false), ow = run(ondas, true);
+console.log('ondas vm  ', ov.ms, 'ms', ov.out);
+console.log('ondas wasm', ow.ms, 'ms', ow.out, ow.wasm, ov.out === ow.out ? 'igual' : 'DIFF');
 // the tour with native on
 const html = fs.readFileSync('/tmp/site/index.html', 'utf8');
 const tour = JSON.parse(html.match(/<script type="application\/json" id="tour-data">([\s\S]*?)<\/script>/)[1].replace(/<\\\//g, '</'));

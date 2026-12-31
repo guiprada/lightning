@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 
 using lightningChunk;
+using lightningPrelude;
 using lightningUnit;
 using lightningVM;
 
@@ -18,9 +19,16 @@ namespace lightningCompiler
     // else follow from them, as Celeste never mixes integers and floats in an
     // operation. A variant whose code would need a mix (where the VM raises
     // an error) is left out, and so is one that uses anything else: strings,
-    // tables, closures, globals other than the module's functions and
-    // math.pi, math.e and math.sqroot, or a path that ends without returning
-    // a value. A function with no variant left is reported as left out.
+    // tables, closures, globals other than the module's functions, the math
+    // table, to_float and to_integer, or a path that ends without returning
+    // a value. A function
+    // with no variant left is reported as left out.
+    //
+    // math.sqroot is wasm's own f64.sqrt (exact, as in .NET). The other math
+    // functions (sin, pow, mod, ...) are calls to two functions the module
+    // imports, celeste.math (number, a, b) -> f64 and celeste.mathi (number,
+    // a, b) -> i64, which the host answers with LightningMath.Apply and
+    // ApplyInteger, so a value is the same digit for digit as in the VM.
     //
     // Values carry no type tag: the caller picks the variant by the types of
     // the arguments it has (VM.TryNative). The variant with integer
@@ -58,6 +66,8 @@ namespace lightningCompiler
             public List<Variant> Variants = new List<Variant>();
             // functions with no variant, and why the all-integer one failed
             public Dictionary<string, string> Skipped = new Dictionary<string, string>();
+            // whether the module imports celeste.math and celeste.mathi
+            public bool Imports;
         }
 
         enum T { I64, I32, F64, Callee }
@@ -140,6 +150,21 @@ namespace lightningCompiler
                     }
                 }
 
+            // the math functions that go through the imports
+            bool imports = false;
+            if (math)
+                foreach (List<Instruction> body in bodies_all)
+                    for (int pc = 0; pc + 1 < body.Count; pc++)
+                        if (body[pc].opCode == OpCode.LOAD_GLOBAL && global_names.TryGetValue(body[pc].opA, out string tg) && tg == "to_integer")
+                            imports = true;
+                        else if (body[pc].opCode == OpCode.LOAD_GLOBAL && global_names.TryGetValue(body[pc].opA, out string g) && g == "math")
+                        {
+                            string field = p_chunk.GetData[body[pc + 1].opA].ToString();
+                            if (field != "sqroot" && (Array.IndexOf(LightningMath.FloatFunctions, field) >= 0 || Array.IndexOf(LightningMath.IntegerFunctions, field) >= 0))
+                                imports = true;
+                        }
+            int offset = imports ? 2 : 0; // imported functions come first
+
             // the candidates: every mix of parameter types
             List<string> names = new List<string>(functions.Keys);
             names.Sort(StringComparer.Ordinal);
@@ -165,7 +190,7 @@ namespace lightningCompiler
                 for (int i = 0; i < alive.Count; i++) { by_key[alive[i].Key] = alive[i]; index[alive[i].Key] = i; }
                 foreach (Candidate c in alive)
                 {
-                    Outcome o = Function(c, p_chunk.GetData, global_names, assigned, index, by_key, floats, math);
+                    Outcome o = Function(c, p_chunk.GetData, global_names, assigned, index, by_key, floats, math, offset);
                     if (o.Body != null)
                     {
                         bodies[c.Key] = o.Body;
@@ -196,14 +221,15 @@ namespace lightningCompiler
             foreach (string n in names)
                 if (!with_variant.Contains(n))
                     result.Skipped[n] = first_reason.TryGetValue(n, out string why) ? why : "no variant";
-            result.Module = Module(alive, bodies);
+            result.Module = Module(alive, bodies, imports);
+            result.Imports = imports;
             return result;
         }
 
         // ---- one variant
 
         static Outcome Function(Candidate p_candidate, List<Unit> p_data, Dictionary<int, string> p_globals,
-            HashSet<int> p_assigned, Dictionary<string, int> p_index, Dictionary<string, Candidate> p_candidates, bool p_floats, bool p_math)
+            HashSet<int> p_assigned, Dictionary<string, int> p_index, Dictionary<string, Candidate> p_candidates, bool p_floats, bool p_math, int p_offset)
         {
             Outcome outcome = new Outcome();
             FunctionUnit function = p_candidate.Function;
@@ -517,12 +543,18 @@ namespace lightningCompiler
                                         code.Add(0x44); F64(code, field == "pi" ? Math.PI : Math.E);
                                         stack.Add(T.F64);
                                     }
-                                    else if (field == "sqroot")
+                                    else if (field == "sqroot" || Array.IndexOf(LightningMath.FloatFunctions, field) >= 0 || Array.IndexOf(LightningMath.IntegerFunctions, field) >= 0)
                                     {
                                         callees.Add("math." + field);
                                         stack.Add(T.Callee);
                                     }
                                     else { reason = "math." + field; ok = false; }
+                                    break;
+                                }
+                                if ((name == "to_float" || name == "to_integer") && p_math && !p_assigned.Contains(ins.opA))
+                                {
+                                    callees.Add("prelude." + name);
+                                    stack.Add(T.Callee);
                                     break;
                                 }
                                 if (name == null || p_assigned.Contains(ins.opA) || !HasAny(p_candidates, name))
@@ -549,6 +581,53 @@ namespace lightningCompiler
                                     stack.Add(T.F64);
                                     break;
                                 }
+                                if (name.StartsWith("prelude."))
+                                {
+                                    // to_float takes an integer and to_integer a float (the VM
+                                    // raises an error for the other type)
+                                    if (ins.opA != 1 && ins.opA != ChunkText.CallArgsUnknown) { reason = "argument count"; ok = false; break; }
+                                    bool to_float = name == "prelude.to_float";
+                                    if (!Pop(to_float ? T.I64 : T.F64)) { reason = name.Substring(8) + " of the wrong type"; ok = false; break; }
+                                    if (to_float) { code.Add(0xB9); stack.Add(T.F64); break; } // f64.convert_i64_s
+                                    // a float that fits truncates here; any other (NaN, huge)
+                                    // asks the host, whose cast the VM uses
+                                    Scratch(0x21, T.F64, 0);
+                                    Scratch(0x20, T.F64, 0); code.Add(0x44); F64(code, -9223372036854775808.0); code.Add(0x66); // f64.ge
+                                    Scratch(0x20, T.F64, 0); code.Add(0x44); F64(code, 9223372036854775808.0); code.Add(0x63); // f64.lt
+                                    code.Add(0x71); // i32.and
+                                    code.Add(0x04); code.Add(0x7E); // if (result i64)
+                                    Scratch(0x20, T.F64, 0); code.Add(0xB0); // i64.trunc_f64_s
+                                    code.Add(0x05); // else
+                                    code.Add(0x41); Sleb(code, LightningMath.ToIntegerFunction);
+                                    Scratch(0x20, T.F64, 0); code.Add(0x44); F64(code, 0);
+                                    code.Add(0x10); Leb(code, 1); // call celeste.mathi
+                                    code.Add(0x0B); // end
+                                    stack.Add(T.I64);
+                                    break;
+                                }
+                                if (name.StartsWith("math."))
+                                {
+                                    string field = name.Substring(5);
+                                    int arity_m = LightningMath.Arity(field);
+                                    if (ins.opA != arity_m && ins.opA != ChunkText.CallArgsUnknown) { reason = "argument count"; ok = false; break; }
+                                    // the first argument is on top: each one to f64, into scratch
+                                    for (int a = 0; a < arity_m; a++)
+                                    {
+                                        if (!PopNumber(out T t)) { reason = name + " of a non-number"; ok = false; break; }
+                                        if (t == T.I64) code.Add(0xB9); // f64.convert_i64_s
+                                        Scratch(0x21, T.F64, a);
+                                    }
+                                    if (!ok) break;
+                                    int fi = Array.IndexOf(LightningMath.FloatFunctions, field);
+                                    bool integer = fi < 0;
+                                    code.Add(0x41); Sleb(code, integer ? Array.IndexOf(LightningMath.IntegerFunctions, field) : fi);
+                                    Scratch(0x20, T.F64, 0);
+                                    if (arity_m == 2) Scratch(0x20, T.F64, 1);
+                                    else { code.Add(0x44); F64(code, 0); }
+                                    code.Add(0x10); Leb(code, integer ? 1u : 0u); // call celeste.math / celeste.mathi
+                                    stack.Add(integer ? T.I64 : T.F64);
+                                    break;
+                                }
                                 FunctionUnit callee = null;
                                 foreach (Candidate c in p_candidates.Values)
                                     if (c.Name == name) { callee = c.Function; break; }
@@ -573,7 +652,7 @@ namespace lightningCompiler
                                     for (int a = 0; a < argc; a++) Scratch(0x21, types[a], a);
                                     for (int a = 0; a < argc; a++) Scratch(0x20, types[a], a);
                                 }
-                                code.Add(0x10); Leb(code, (uint)p_index[target.Key]); // call
+                                code.Add(0x10); Leb(code, (uint)(p_offset + p_index[target.Key])); // call
                                 stack.Add(target.Result);
                                 break;
                             }
@@ -685,8 +764,9 @@ namespace lightningCompiler
 
         // ---- the module
 
-        static byte[] Module(List<Candidate> p_order, Dictionary<string, byte[]> p_bodies)
+        static byte[] Module(List<Candidate> p_order, Dictionary<string, byte[]> p_bodies, bool p_imports)
         {
+            int offset = p_imports ? 2 : 0;
             List<byte> m = new List<byte> { 0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00 };
             // the functions: one per variant, with its own types, then a
             // wrapper with i64 parameters and result for each variant that
@@ -698,6 +778,7 @@ namespace lightningCompiler
                 if (i < 0) { i = signatures.Count; signatures.Add(p_signature); }
                 return i;
             }
+            if (p_imports) { Type("nff>f"); Type("nff>i"); } // types 0 and 1: the imports
             List<int> func_types = new List<int>();
             List<int> wrapped = new List<int>(); // variant index of each wrapper
             foreach (Candidate c in p_order)
@@ -715,10 +796,23 @@ namespace lightningCompiler
                 string[] parts = s.Split('>');
                 types.Add(0x60);
                 Leb(types, (uint)parts[0].Length);
-                foreach (char c in parts[0]) types.Add(c == 'f' ? (byte)0x7C : (byte)0x7E);
+                foreach (char c in parts[0]) types.Add(c == 'f' ? (byte)0x7C : c == 'n' ? (byte)0x7F : (byte)0x7E);
                 Leb(types, 1); types.Add(parts[1] == "f" ? (byte)0x7C : (byte)0x7E);
             }
             Section(m, 1, types);
+            if (p_imports)
+            {
+                List<byte> imp = new List<byte>();
+                Leb(imp, 2);
+                foreach ((string name, int type) in new[] { ("math", 0), ("mathi", 1) })
+                {
+                    byte[] module = Encoding.UTF8.GetBytes("celeste"), field = Encoding.UTF8.GetBytes(name);
+                    Leb(imp, (uint)module.Length); imp.AddRange(module);
+                    Leb(imp, (uint)field.Length); imp.AddRange(field);
+                    imp.Add(0x00); Leb(imp, (uint)type);
+                }
+                Section(m, 2, imp);
+            }
             List<byte> funcs = new List<byte>();
             Leb(funcs, (uint)func_types.Count);
             foreach (int t in func_types) Leb(funcs, (uint)t);
@@ -734,11 +828,11 @@ namespace lightningCompiler
                 exports.Add(0x00); // function
                 Leb(exports, (uint)p_function);
             }
-            int next_wrapper = p_order.Count;
+            int next_wrapper = offset + p_order.Count;
             for (int i = 0; i < p_order.Count; i++)
             {
                 Candidate c = p_order[i];
-                if (c.Mask == 0 && c.Result == T.I64) Export(c.Name, i);
+                if (c.Mask == 0 && c.Result == T.I64) Export(c.Name, offset + i);
                 else Export(c.Name + "$" + c.Parameters + "_" + (c.Result == T.F64 ? 'f' : 'i'), next_wrapper++);
             }
             Section(m, 7, exports);
@@ -761,7 +855,7 @@ namespace lightningCompiler
                     w.Add(0x20); Leb(w, (uint)a);
                     if ((c.Mask & (1 << a)) != 0) w.Add(0xBF); // f64.reinterpret_i64
                 }
-                w.Add(0x10); Leb(w, (uint)i);
+                w.Add(0x10); Leb(w, (uint)(offset + i));
                 if (c.Result == T.F64) w.Add(0xBD); // i64.reinterpret_f64
                 w.Add(0x0B);
                 Leb(codes, (uint)w.Count);

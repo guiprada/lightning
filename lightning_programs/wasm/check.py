@@ -21,7 +21,13 @@ const [wasm, calls] = [process.argv[1], JSON.parse(process.argv[2])];
 const f64 = new Float64Array(1), i64 = new BigInt64Array(f64.buffer);
 const bits = (x) => { f64[0] = x; return i64[0]; };
 const real = (b) => { i64[0] = b; return f64[0]; };
-WebAssembly.instantiate(fs.readFileSync(wasm)).then(({ instance }) => {
+// celeste.math and celeste.mathi: in the playground the .NET answers them
+// (LightningMath), here JavaScript's Math, which can differ in the last digit
+const F = [Math.sin, Math.cos, Math.tan, (a) => 1 / Math.cos(a), (a) => 1 / Math.sin(a), (a) => 1 / Math.tan(a),
+  Math.asin, Math.acos, Math.atan, Math.sinh, Math.cosh, Math.tanh, Math.pow, (a, b) => Math.pow(a, 1 / b), Math.sqrt,
+  Math.exp, (a, b) => Math.log(a) / Math.log(b), Math.log, Math.log10];
+const imports = { celeste: { math: (f, a, b) => F[f](a, b), mathi: (f, a, b) => { const x = f === 0 ? a % b : f === 1 ? a / b : a; return Number.isFinite(x) ? BigInt.asIntN(64, BigInt(Math.trunc(x))) : 0n; } } };
+WebAssembly.instantiate(fs.readFileSync(wasm), imports).then(({ instance }) => {
   const out = { exports: Object.keys(instance.exports), results: [] };
   for (const [name, args] of calls) {
     // the variant for these argument types: a float literal has a dot
@@ -86,6 +92,9 @@ def main():
                 r = r[2:]
                 try:
                     ok = float(want) == float(r) or (want == 'NaN' and r == 'NaN')
+                    # math_*.ltn goes through JavaScript's Math here (see NODE)
+                    if not ok and name.startswith('math_'):
+                        ok = abs(float(want) - float(r)) <= 1e-14 * max(1.0, abs(float(want)))
                 except ValueError:
                     ok = False
             else:

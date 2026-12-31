@@ -12,7 +12,7 @@ function boot() {
       const { getAssemblyExports, getConfig, setModuleImports } = await dotnet.withApplicationArguments().create();
       // the wasm module the backend makes from a program's integer functions
       // (lightning/Compiler/WasmBackend.cs); the VM calls into it
-      let native = null;
+      let native = null, P = null;
       const call = (name, ...args) => {
         try {
           return native.exports[name](...args);
@@ -26,7 +26,10 @@ function boot() {
       };
       setModuleImports('celeste-wasm', {
         load: (bytes) => {
-          try { native = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}); return true; }
+          // math.sin and the others call back into the .NET (LightningMath),
+          // so a value is the same as in the VM
+          const imports = { celeste: { math: (f, a, b) => P.MathOp(f, a, b), mathi: (f, a, b) => P.MathOpInteger(f, a, b) } };
+          try { native = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports); return true; }
           catch (e) { native = null; return false; }
         },
         call0: (name) => call(name),
@@ -35,7 +38,7 @@ function boot() {
         call3: (name, a, b, c) => call(name, a, b, c),
       });
       const exports = await getAssemblyExports(getConfig().mainAssemblyName);
-      const P = exports.Playground;
+      P = exports.Playground;
       // modules that require() can load: assert.ltn, assert_counter.ltn, tests/apoio/...
       const modules = await (await fetch('modulos.json')).json();
       for (const [path, src] of Object.entries(modules)) P.AddModule(path, src);

@@ -30,6 +30,14 @@ public static partial class Playground
     [JSExport]
     public static string LastNative() { return lastNative; }
 
+    // The wasm module's imports celeste.math and celeste.mathi (see
+    // WasmBackend): the same LightningMath code the VM's math table runs.
+    [JSExport]
+    public static double MathOp(int p_function, double p_a, double p_b) { return LightningMath.Apply(p_function, p_a, p_b); }
+    [JSExport]
+    [return: JSMarshalAs<JSType.BigInt>]
+    public static long MathOpInteger(int p_function, double p_a, double p_b) { return LightningMath.ApplyInteger(p_function, p_a, p_b); }
+
     [JSImport("load", "celeste-wasm")]
     internal static partial bool LoadWasm(byte[] p_module);
     [JSImport("call0", "celeste-wasm")]

@@ -47,8 +47,10 @@ Uma variante entra quando usa só:
 - `+ - * /` (a divisão de inteiros para o wasm com um erro quando o divisor é
   zero, como a VM; a de floats dá infinito, também como a VM) e as formas
   imediatas, `-x`, comparações, `!`, `and`, `or`;
-- `math.pi`, `math.e` e `math.sqroot`, quando a tabela `math` não pode mudar:
-  o programa só lê campos dela pelo nome e não usa `eval` nem `require`;
+- a tabela `math` inteira (`math.pi`, `math.sin`, `math.pow`, `math.mod`...),
+  `to_float` de um inteiro e `to_integer` de um float, quando o programa não
+  pode trocá-los: só lê campos de `math` pelo nome, não atribui a essas
+  globais e não usa `eval` nem `require`;
 - `if`, `while`, `for`, qualquer salto que o IR tenha;
 - chamadas a outras funções do mesmo módulo, pelo nome global (uma global que
   o programa atribui não conta, porque pode não guardar mais a função), com a
@@ -56,23 +58,36 @@ Uma variante entra quando usa só:
 - `return` de um número, sempre do mesmo tipo.
 
 Uma função sem nenhuma variante (porque usa string, tabela, closure, outra
-global, `math.sin`, um caminho que termina sem `return`) fica de fora, e também
-as variantes que chamam uma variante que não existe. As contas de inteiros dão
-a volta no estouro, como na VM.
+global, um caminho que termina sem `return`) fica de fora, e também as
+variantes que chamam uma variante que não existe. As contas de inteiros dão a
+volta no estouro, como na VM.
 
-`math.sin`, `math.exp` e as outras ficam de fora de propósito: o .NET e o
-navegador podem errar o último dígito de jeitos diferentes, e o programa
-mudaria de resultado ao ligar o wasm. `sqroot`, a soma e as outras contas do
-IEEE são exatas nos dois.
+## O mesmo valor com o wasm ligado ou desligado
+
+`math.sqroot` e as contas do IEEE (soma, produto, divisão, raiz) são exatas no
+.NET e no wasm. `math.sin`, `math.exp`, `math.pow` e as outras não: o .NET e o
+navegador podem errar o último dígito de jeitos diferentes. Por isso o módulo
+importa duas funções, `celeste.math (número, a, b) -> f64` e
+`celeste.mathi (número, a, b) -> i64`, e o host responde com o mesmo código que
+a tabela `math` da VM usa (`LightningMath.Apply` e `ApplyInteger`). O número é
+a posição da função em `LightningMath.FloatFunctions` ou `IntegerFunctions`. No
+playground, cada chamada volta para o .NET (uns 0,4 µs), ainda bem mais barato
+que a VM no navegador.
 
 Por que isso importa (pergunta do Gui, 31/12): a diferença é de um dígito na
 17ª casa, mas a Celeste escreve os floats com todos os dígitos, então a saída
-muda; um `==` entre floats pode virar; e uma simulação caótica (como a do
+mudaria; um `==` entre floats pode virar; e uma simulação caótica (como a do
 Primordial) aumenta a diferença a cada passo até virar outro resultado. O
-mesmo programa tem que dar a mesma saída com o wasm ligado ou desligado. O
-plano: o wasm chama o `Math.Sin` do próprio .NET por um import (a mesma
-chamada de volta que textos e tabelas vão usar, uns 0,4 µs), e o valor fica
-idêntico ao da VM.
+mesmo programa tem que dar a mesma saída com o wasm ligado ou desligado.
+
+`to_integer` de um float que não cabe num inteiro (NaN, infinito, enorme)
+também vai para o host: o .NET num PC satura (dá o maior inteiro), o .NET do
+navegador dá o menor, e o wasm tem que dar o que a VM daria ali. Um float que
+cabe é truncado no próprio wasm.
+
+Fora do playground, quem instancia o módulo precisa dar esses imports quando
+o programa usa essas funções; `check.py` usa o `Math` do JavaScript, que pode
+errar o último dígito, e compara `math_*.ltn` com uma tolerância.
 
 ## Como os saltos viram wasm
 
@@ -98,7 +113,9 @@ pilha para o salto seguinte) vai por uma variável local de passagem.
 
 O laço do benchmark `laco` (3 milhões de voltas) leva 11 ms no wasm. No runtime
 do playground, um conjunto de Mandelbrot de 80 por 40 pontos (até 200 voltas
-cada) leva 1672 ms na VM e 85 ms com o wasm.
+cada) leva 1672 ms na VM e 85 ms com o wasm. Uma soma de 200 mil senos,
+cossenos, exponenciais e potências leva 3914 ms na VM e 577 ms com o wasm
+chamando o `Math` do .NET, com os mesmos dígitos.
 
 ## Testes
 
