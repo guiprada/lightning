@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using lightningChunk;
@@ -26,6 +27,12 @@ namespace lightningUnit
 
         // Called when the body changes (module relocation), so a compiled
         // copy of the old body is not used.
+        // Hot loops (see Jit.WarmLoop), by the pc of their JUMP_BACK: back jumps
+        // counted, the compiled loop (returns the pc to go on from), and
+        // loops the JIT gave up on (hits set to -1).
+        public int[] LoopHits;
+        public Func<lightningVM.VM, int>[] Loops;
+
         public void InvalidateJit()
         {
             lock (lightningVM.Jit.Rejected)
@@ -37,6 +44,8 @@ namespace lightningUnit
                 Direct3 = null;
                 JitCalls = 0;
                 JitFailed = false;
+                LoopHits = null;
+                Loops = null;
             }
         }
 

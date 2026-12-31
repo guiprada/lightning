@@ -29,12 +29,23 @@ profundidade na pilha do .NET; mais fundo, volta para o interpretador, que tem
 pilha própria. Quando um módulo é realocado e o corpo de uma função muda, a
 versão compilada é descartada.
 
+Laços também são compilados onde rodam, no corpo principal ou numa função
+que ainda está no interpretador: depois de 200 voltas, o trecho do laço (do
+alvo do `JUMP_BACK` até ele) vira código .NET, e a próxima volta já entra nele
+(`Jit.WarmLoop`, `Jit.CompileLoop`). Esse código usa os envs da própria VM
+(variáveis, `OPEN_ENV`, `CLOSE_ENV`), então pode começar e parar em qualquer
+volta: um salto para fora do laço, ou uma instrução que ele deixa para o
+interpretador (`RETURN`, `EXIT`...), devolve o pc onde o interpretador
+continua. Um laço que cria closures (`DECLARE_FUNCTION`) fica com o
+interpretador.
+
 Variáveis de ambiente:
 
 | Variável | Efeito |
 | --- | --- |
 | `LIGHTNING_JIT=1` | liga o JIT |
 | `LIGHTNING_JIT_SYNC=1` | compila na hora, na thread do programa (o CI usa) |
+| `LIGHTNING_JIT_LOOP_THRESHOLD=n` | compila um laço depois de n voltas (padrão 200; o CI usa 2) |
 | `LIGHTNING_JIT_STATS=1` | no fim, quantas funções foram compiladas, o tempo de compilação e o que ficou com o interpretador |
 
 Uma função de 1 a 3 parâmetros também ganha uma entrada direta
@@ -74,14 +85,20 @@ compilado, mas fica mais lento num programa curto: as chamadas ao resto da VM
 Uma closure chamada 2 milhões de vezes de dentro de uma função compilada
 (`total = total + f(1)`): 527 ms no interpretador, 219 ms com o JIT. O
 benchmark `closures` não muda, porque o laço que chama está no corpo principal.
-A compilação em segundo plano tem um limite: a chamada que já começou no
-interpretador termina nele. Uma função chamada uma vez só, com um laço longo,
-só ganha com a compilação de laços.
+Com a compilação de laços, o mesmo programa com a chamada longa ainda no
+interpretador cai de 477 para 310 ms.
+
+Laços compilados onde rodam (31/12, máquina carregada, 3 rodadas):
+
+| Benchmark | VM | JIT |
+| --- | --- | --- |
+| `laco` | 343 a 385 ms | 215 a 228 ms |
+| `fib` | 255 a 262 ms | 146 a 152 ms |
+| `metodos` | 393 a 480 ms | 351 a 416 ms |
+| `closures`, `tabelas`, `strings` | sem diferença | (o tempo vai em tabelas e strings, não no laço) |
 
 ## Próximos passos
 
-- compilar laços do corpo principal (entrar no código compilado no meio do
-  laço);
 - emitir IL direto em vez de árvores de expressão: compilar uma função leva
   cerca de 14 ms hoje, o que pesa em programas com muitas funções;
 - especializar tipos: quando uma variável só recebe inteiros, guardar um `long`

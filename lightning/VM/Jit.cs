@@ -45,7 +45,7 @@ namespace lightningVM
                 List<string> parts = new List<string>();
                 foreach (KeyValuePair<string, int> r in Rejected)
                     parts.Add(r.Key + " " + r.Value);
-                return "jit: " + Compiled + " compiled in " + CompileMs.ToString("0") + " ms, left to the interpreter: " + (parts.Count == 0 ? "none" : string.Join(", ", parts));
+                return "jit: " + Compiled + " functions and " + LoopsCompiled + " loops compiled in " + CompileMs.ToString("0") + " ms, left to the interpreter: " + (parts.Count == 0 ? "none" : string.Join(", ", parts));
             }
         }
 
@@ -71,6 +71,76 @@ namespace lightningVM
             }
             Build(p_function, version);
             return p_function.Jitted != null;
+        }
+
+        // Back jumps before a loop is compiled. A loop is compiled where it
+        // runs, so it pays off also in the main body and in a function that
+        // is called once.
+        public static int LoopThreshold =
+            int.TryParse(Environment.GetEnvironmentVariable("LIGHTNING_JIT_LOOP_THRESHOLD"), out int t) && t > 0 ? t : 200;
+        public static int LoopsCompiled;
+
+        // Counts a back jump; returns the compiled loop when it is ready.
+        public static Func<VM, int> WarmLoop(FunctionUnit p_function, int p_back)
+        {
+            Func<VM, int>[] loops = p_function.Loops;
+            if (loops != null)
+            {
+                Func<VM, int> ready = loops[p_back];
+                if (ready != null)
+                    return ready;
+            }
+            int[] hits = p_function.LoopHits;
+            if (hits == null)
+            {
+                hits = new int[p_function.Body.Count];
+                p_function.LoopHits = hits;
+            }
+            if (hits[p_back] < 0 || ++hits[p_back] != LoopThreshold)
+                return null;
+            int version = p_function.JitVersion;
+            if (Background)
+            {
+                System.Threading.ThreadPool.UnsafeQueueUserWorkItem(_ => BuildLoop(p_function, p_back, version), null);
+                return null;
+            }
+            BuildLoop(p_function, p_back, version);
+            return p_function.Loops?[p_back];
+        }
+
+        static void BuildLoop(FunctionUnit p_function, int p_back, int p_version)
+        {
+            Func<VM, int> compiled = null;
+            string reason = null;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                compiled = CompileLoop(new List<Instruction>(p_function.Body), p_back, out reason);
+            }
+            catch (Exception e)
+            {
+                compiled = null;
+                reason = "error: " + e.GetType().Name;
+            }
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            lock (Rejected)
+            {
+                CompileMs += ms;
+                if (p_function.JitVersion != p_version)
+                    return;
+                if (compiled == null)
+                {
+                    int[] hits = p_function.LoopHits;
+                    if (hits != null) hits[p_back] = -1;
+                    string key = "loop " + (reason ?? "error");
+                    Rejected[key] = Rejected.TryGetValue(key, out int c) ? c + 1 : 1;
+                    return;
+                }
+                LoopsCompiled++;
+                Func<VM, int>[] loops = p_function.Loops ?? new Func<VM, int>[p_function.Body.Count];
+                loops[p_back] = compiled;
+                p_function.Loops = loops;
+            }
         }
 
         static void Build(FunctionUnit p_function, int p_version)
@@ -230,27 +300,60 @@ namespace lightningVM
         // arguments.
         public static Func<VM, Unit> Compile(FunctionUnit p_function, out string rejectReason, out Delegate p_direct)
         {
+            return (Func<VM, Unit>)Emit(p_function, new List<Instruction>(p_function.Body), -1, out rejectReason, out p_direct);
+        }
+
+        // A loop: the code from the target of the JUMP_BACK at p_back to
+        // p_back. It works on the VM's own envs (variables, OPEN_ENV,
+        // CLOSE_ENV), so it can start and stop at any iteration; a jump out of
+        // the loop, or an instruction it leaves to the interpreter (RETURN...),
+        // returns the pc where the interpreter goes on.
+        public static Func<VM, int> CompileLoop(List<Instruction> p_body, int p_back, out string rejectReason)
+        {
+            return (Func<VM, int>)Emit(null, p_body, p_back, out rejectReason, out _);
+        }
+
+        static Delegate Emit(FunctionUnit p_function, List<Instruction> body, int p_back, out string rejectReason, out Delegate p_direct)
+        {
             rejectReason = null;
             p_direct = null;
-            List<Instruction> body = new List<Instruction>(p_function.Body);
-            Scope[][] states = Analyse(body, ref rejectReason);
-            if (states == null)
-                return null;
-
+            bool is_loop = p_back >= 0;
             int n = body.Count;
+            int first = 0, last = n - 1;
+            Scope[][] states;
+            if (is_loop)
+            {
+                first = p_back - body[p_back].opA;
+                last = p_back;
+                states = new Scope[n][];
+                Scope[] none = new Scope[0];
+                for (int pc = first; pc <= last; pc++)
+                    states[pc] = none;
+            }
+            else
+            {
+                states = Analyse(body, ref rejectReason);
+                if (states == null)
+                    return null;
+            }
+            bool Inside(int p_pc) { return p_pc >= first && p_pc <= last; }
+
             bool[] target = new bool[n];
-            for (int pc = 0; pc < n; pc++)
+            for (int pc = first; pc <= last; pc++)
             {
                 Instruction ins = body[pc];
                 if (states[pc] == null) continue;
-                if (ins.opCode == OpCode.JUMP || ins.opCode == OpCode.JUMP_IF_NOT_TRUE) target[pc + ins.opA] = true;
-                if (ins.opCode == OpCode.JUMP_BACK) target[pc - ins.opA] = true;
+                int to = -1;
+                if (ins.opCode == OpCode.JUMP || ins.opCode == OpCode.JUMP_IF_NOT_TRUE) to = pc + ins.opA;
+                if (ins.opCode == OpCode.JUMP_BACK) to = pc - ins.opA;
+                if (to >= 0 && Inside(to)) target[to] = true;
             }
 
             ParameterExpression vm = Expression.Parameter(typeof(VM), "vm");
             LabelTarget ret = Expression.Label(U, "ret");
+            LabelTarget exit = Expression.Label(typeof(int), "exit");
             LabelTarget[] labels = new LabelTarget[n];
-            for (int pc = 0; pc < n; pc++)
+            for (int pc = first; pc <= last; pc++)
                 if (target[pc]) labels[pc] = Expression.Label("L" + pc);
 
             Dictionary<long, ParameterExpression> locals = new Dictionary<long, ParameterExpression>();
@@ -261,7 +364,7 @@ namespace lightningVM
             // With a direct entry the arguments start as the pending stack,
             // where the prologue's DECLARE_VARIABLEs take them (the first
             // argument on top, as the caller leaves them on the VM stack).
-            int arity = p_function.Arity;
+            int arity = is_loop ? 0 : p_function.Arity;
             bool is_direct = arity >= 1 && arity <= MaxDirectArity;
             List<ParameterExpression> arguments = new List<ParameterExpression>();
             if (is_direct)
@@ -327,7 +430,16 @@ namespace lightningVM
             Expression Int(int p_value) { return Expression.Constant(p_value); }
             Expression Long(long p_value) { return Expression.Constant(p_value); }
 
-            for (int pc = 0; pc < n; pc++)
+            // a jump: inside the code, a goto; out of a loop, back to the
+            // interpreter at the target (the pending stack is already flushed)
+            Expression Goto(int p_to)
+            {
+                if (labels[p_to] != null)
+                    return Expression.Goto(labels[p_to]);
+                return Expression.Return(exit, Expression.Constant(p_to));
+            }
+
+            for (int pc = first; pc <= last; pc++)
             {
                 if (target[pc])
                 {
@@ -339,6 +451,40 @@ namespace lightningVM
                     continue; // unreachable
                 Instruction ins = body[pc];
                 popIndex = 0;
+                if (is_loop)
+                {
+                    bool handled = true;
+                    switch (ins.opCode)
+                    {
+                        case OpCode.LOAD_VARIABLE:
+                            Push(Call(vm, "JitLoadVariable", Int(ins.opA), Int(ins.opB)));
+                            break;
+                        case OpCode.DECLARE_VARIABLE:
+                            {
+                                code.Add(Call(vm, "JitDeclareVariable", Pop()));
+                                break;
+                            }
+                        case OpCode.ASSIGN_VARIABLE:
+                            Push(Call(vm, "JitAssignVariable", Int(ins.opA), Int(ins.opB), Int(ins.opC), Pop()));
+                            break;
+                        case OpCode.OPEN_ENV: code.Add(Call(vm, "JitOpenEnv")); break;
+                        case OpCode.CLOSE_ENV: code.Add(Call(vm, "JitCloseEnv")); break;
+                        case OpCode.RETURN:
+                        case OpCode.RETURN_SET:
+                        case OpCode.CLOSE_FUNCTION:
+                        case OpCode.CLOSE_CLOSURE:
+                        case OpCode.EXIT:
+                            // the interpreter runs this one
+                            Flush();
+                            code.Add(Expression.Return(exit, Expression.Constant(pc)));
+                            break;
+                        default:
+                            handled = false;
+                            break;
+                    }
+                    if (handled)
+                        continue;
+                }
                 switch (ins.opCode)
                 {
                     case OpCode.POP:
@@ -399,17 +545,17 @@ namespace lightningVM
                     case OpCode.POP_STASH: Flush(); code.Add(Call(vm, "JitPopStash")); break;
                     case OpCode.JUMP:
                         Flush();
-                        code.Add(Expression.Goto(labels[pc + ins.opA]));
+                        code.Add(Goto(pc + ins.opA));
                         break;
                     case OpCode.JUMP_BACK:
                         Flush();
-                        code.Add(Expression.Goto(labels[pc - ins.opA]));
+                        code.Add(Goto(pc - ins.opA));
                         break;
                     case OpCode.JUMP_IF_NOT_TRUE:
                         {
                             Expression c = Pop();
                             Flush();
-                            code.Add(Expression.IfThen(Expression.Not(Op("ToBool", c)), Expression.Goto(labels[pc + ins.opA])));
+                            code.Add(Expression.IfThen(Expression.Not(Op("ToBool", c)), Goto(pc + ins.opA)));
                             break;
                         }
                     case OpCode.OPEN_ENV:
@@ -486,6 +632,12 @@ namespace lightningVM
                 {
                     Push(Op(p_op, Pop(), Long(ins.opA)));
                 }
+            }
+            if (is_loop)
+            {
+                // the code ends in its JUMP_BACK, so it only leaves by exit
+                code.Add(Expression.Label(exit, Expression.Constant(-1)));
+                return Expression.Lambda<Func<VM, int>>(Expression.Block(typeof(int), variables, code), "jit_loop_" + first, new[] { vm }).Compile();
             }
             code.Add(Expression.Label(ret, Op("Void")));
             Expression block = Expression.Block(U, variables, code);

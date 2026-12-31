@@ -143,6 +143,9 @@ namespace lightningVM
             variables.Clear();
             upValues.Clear();
             registeredUpValues.Clear();
+            // an error that stopped compiled code left these behind
+            jitDepth = 0;
+            nativeStop = -1;
         }
         public void RecycleVM(VM p_vm)
         {
@@ -630,6 +633,42 @@ namespace lightningVM
             upValues.PopEnv();
             return result;
         }
+
+        // Loop code runs over the VM's own envs, as the interpreter does.
+        public Unit JitLoadVariable(int p_index, int p_shift)
+        {
+            return variables.GetAt((Operand)p_index, CalculateEnvShift((Operand)p_shift));
+        }
+
+        public void JitDeclareVariable(Unit p_value)
+        {
+            if (Unit.IsEmpty(p_value))
+                throw Exceptions.non_value_assign;
+            variables.Add(p_value);
+        }
+
+        // ASSIGN_VARIABLE: returns what the interpreter leaves on the stack.
+        public Unit JitAssignVariable(int p_index, int p_shift, int p_op, Unit p_value)
+        {
+            if (Unit.IsEmpty(p_value))
+                throw Exceptions.non_value_assign;
+            Operand shift = CalculateEnvShift((Operand)p_shift);
+            Unit result;
+            switch (p_op)
+            {
+                case ASSIGN: result = p_value; break;
+                case ADDITION_ASSIGN: result = variables.GetAt((Operand)p_index, shift) + p_value; break;
+                case SUBTRACTION_ASSIGN: result = variables.GetAt((Operand)p_index, shift) - p_value; break;
+                case MULTIPLICATION_ASSIGN: result = variables.GetAt((Operand)p_index, shift) * p_value; break;
+                case DIVISION_ASSIGN: result = variables.GetAt((Operand)p_index, shift) / p_value; break;
+                default: throw Exceptions.unknown_operator;
+            }
+            variables.SetAt(result, (Operand)p_index, shift);
+            return result;
+        }
+
+        public void JitOpenEnv() { EnvPush(); }
+        public void JitCloseEnv() { EnvPop(); }
 
         public Unit JitUpvalue(int p_index)
         {
@@ -1304,6 +1343,17 @@ namespace lightningVM
                         }
                         break;
                     case OpCode.JUMP_BACK:
+                        if (Jit.Enabled && jitDepth < Jit.MaxDepth)
+                        {
+                            Func<VM, int> loop = Jit.WarmLoop(instructions.ExecutingFunction, IP);
+                            if (loop != null)
+                            {
+                                jitDepth++;
+                                IP = (Operand)loop(this);
+                                jitDepth--;
+                                break;
+                            }
+                        }
                         IP -= instruction.opA;
                         break;
                     case OpCode.OPEN_ENV:

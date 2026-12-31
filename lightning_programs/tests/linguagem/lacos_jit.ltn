@@ -1,0 +1,90 @@
+// Laços longos, para que o JIT (LIGHTNING_JIT=1) compile os laços onde eles
+// rodam: no corpo principal e em funções interpretadas. Sem o JIT o resultado
+// tem que ser o mesmo.
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+
+// laço no corpo principal, com variável declarada dentro do corpo
+var soma = 0
+for (var i = 0; i < 1000; i++)
+{
+    var dobro = i * 2
+    soma = soma + dobro
+}
+assert(soma, 999000, "laço no corpo principal")
+
+// laços aninhados, cada um com o seu env
+var contagem = 0
+for (var a = 0; a < 30; a++)
+{
+    var linha = 0
+    for (var b = 0; b < 30; b++)
+    {
+        var c = a * b
+        linha += c
+    }
+    contagem = contagem + linha
+}
+assert(contagem, 189225, "laços aninhados")
+
+// return dentro do laço de uma função que só é chamada uma vez
+function primeiro_multiplo(n, de)
+{
+    var k = 1
+    while (true)
+    {
+        if (k - (k / de) * de == 0 and k > n)
+            return k
+        k = k + 1
+    }
+}
+assert(primeiro_multiplo(500, 7), 504, "return dentro do laço")
+
+// laço que chama funções e mexe em tabelas
+function quadrado(x) { return x * x }
+var lista = []
+for (var j = 0; j < 300; j++)
+    lista:push(quadrado(j))
+assert(lista:size(), 300, "laço com chamadas e tabelas")
+assert(lista[299], 89401, "último quadrado")
+
+// atribuições compostas e strings dentro do laço
+var texto = ""
+var produto = 1
+for (var m = 1; m < 15; m++)
+{
+    produto *= 2
+    texto = texto .. m
+}
+assert(produto, 16384, "atribuição composta no laço")
+assert(texto, "1234567891011121314", "concatenação no laço")
+
+// uma closure que já existe muda o valor que o laço lê
+function caixa()
+{
+    var valor = 0
+    function soma_um() { valor = valor + 1; return valor }
+    return soma_um
+}
+var conta = caixa()
+var ultimo = 0
+for (var q = 0; q < 400; q++)
+    ultimo = conta()
+assert(ultimo, 400, "closure chamada no laço")
+
+// erro dentro de um laço compilado é pego pelo try e o laço seguinte roda
+function divide_tudo(n)
+{
+    var t = 0
+    for (var r = 0; r < n; r++)
+        t = t + 10 / (r - 250)
+    return t
+}
+var deu_erro = try(divide_tudo, [400])
+var depois = 0
+for (var s = 0; s < 300; s++)
+    depois = depois + 1
+assert(depois, 300, "laço depois de um erro")
+
+return assert_counter.get_error_counter()

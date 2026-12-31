@@ -316,5 +316,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
 - 31/12: o JIT compila closures (lê e escreve upvalues). Uma closure chamada
   num laço dentro de uma função ficou 2,4 vezes mais rápida. Teste em
   `linguagem/closures_jit.ltn`.
-- Próximo: laços do corpo principal, IL direto e especialização de tipos (ver
+- 31/12: o JIT compila laços onde eles rodam (corpo principal e funções ainda
+  no interpretador), depois de 200 voltas, sobre os envs da própria VM.
+  Benchmark `laco`: 360 para 220 ms. O CI roda a suíte com o limite em 2 voltas.
+  Teste em `linguagem/lacos_jit.ltn`. Uma VM reciclada (a do `try`) agora zera
+  a profundidade do JIT que um erro deixou para trás.
+- Próximo: especializar tipos (inteiros sem caixa) e IL direto (ver
   `docs/jit.md`).
