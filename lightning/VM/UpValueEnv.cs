@@ -52,6 +52,12 @@ namespace lightningVM
             }
         }
 
+        // True when a closure holds an open upvalue on this variable.
+        public bool Has(Operand p_address, int p_env)
+        {
+            return p_env < top && env[p_env].ContainsKey(p_address);
+        }
+
         public void Set(UpValueUnit p_value, Operand p_address, Operand p_env)
         {
             env[p_env].Add(p_address, p_value);

@@ -321,5 +321,11 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   Benchmark `laco`: 360 para 220 ms. O CI roda a suíte com o limite em 2 voltas.
   Teste em `linguagem/lacos_jit.ltn`. Uma VM reciclada (a do `try`) agora zera
   a profundidade do JIT que um erro deixou para trás.
+- 31/12: o JIT ficou mais enxuto: uma comparação seguida do salto vira um
+  teste num `bool` .NET, as atribuições compostas têm caminho rápido para
+  inteiros, e um laço guarda as variáveis de fora em variáveis .NET (com
+  escrita de volta antes de chamadas quando uma closure tem upvalue aberto
+  nelas). Benchmark `laco`: da VM, uns 360 ms, para uns 65 ms. Teste novo em
+  `lacos_jit.ltn` para o upvalue aberto.
 - Próximo: especializar tipos (inteiros sem caixa) e IL direto (ver
   `docs/jit.md`).

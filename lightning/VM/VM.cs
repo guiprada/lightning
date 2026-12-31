@@ -640,6 +640,11 @@ namespace lightningVM
             return variables.GetAt((Operand)p_index, CalculateEnvShift((Operand)p_shift));
         }
 
+        public int JitEnv() { return variables.Env; }
+        public bool JitHasUpvalue(int p_index, int p_env) { return registeredUpValues.Has((Operand)p_index, p_env); }
+        public Unit JitLoadVariableAt(int p_index, int p_env) { return variables.GetAt(p_index, p_env); }
+        public void JitStoreVariable(Unit p_value, int p_index, int p_env) { variables.SetAt(p_value, p_index, p_env); }
+
         public void JitDeclareVariable(Unit p_value)
         {
             if (Unit.IsEmpty(p_value))

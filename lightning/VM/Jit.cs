@@ -55,6 +55,33 @@ namespace lightningVM
         // also loads the expression compiler, tens of milliseconds).
         public static bool Background = Environment.GetEnvironmentVariable("LIGHTNING_JIT_SYNC") != "1";
 
+        // The first compile loads and warms up the expression compiler (tens
+        // of milliseconds); with the JIT on, do that on a pool thread at
+        // startup, while the program starts in the interpreter.
+        static Jit()
+        {
+            if (Enabled && Background)
+                System.Threading.ThreadPool.UnsafeQueueUserWorkItem(_ => WarmUp(), null);
+        }
+
+        static void WarmUp()
+        {
+            try
+            {
+                ParameterExpression w = Expression.Parameter(typeof(VM), "vm");
+                ParameterExpression t = Expression.Variable(U, "t");
+                Expression body = Expression.Block(U, new[] { t },
+                    Expression.Assign(t, Op("Add", Op("Void"), Op("Void"))),
+                    Expression.IfThen(Expression.Not(Op("LtB", t, t)), Expression.Empty()),
+                    t);
+                Expression.Lambda<Func<VM, Unit>>(body, "jit_warm_up", new[] { w }).Compile();
+            }
+            catch (Exception)
+            {
+                // only a warm-up
+            }
+        }
+
         // Counts a call; compiles the function when it gets hot. True when
         // p_function.Jitted is ready.
         public static bool Warm(FunctionUnit p_function)
@@ -273,6 +300,53 @@ namespace lightningVM
             return states;
         }
 
+        // Env depth at each instruction of a loop, relative to the env open
+        // when it starts (-1 where it is not reached); null when two paths
+        // disagree.
+        static int[] LoopDepths(List<Instruction> p_body, int p_first, int p_last)
+        {
+            int[] depth = new int[p_last - p_first + 1];
+            for (int i = 0; i < depth.Length; i++) depth[i] = -1;
+            Stack<int> work = new Stack<int>();
+            depth[0] = 0;
+            work.Push(p_first);
+            while (work.Count > 0)
+            {
+                int pc = work.Pop();
+                int d = depth[pc - p_first];
+                Instruction ins = p_body[pc];
+                int next = d;
+                List<int> successors = new List<int>(2);
+                switch (ins.opCode)
+                {
+                    case OpCode.OPEN_ENV: next = d + 1; successors.Add(pc + 1); break;
+                    case OpCode.CLOSE_ENV: next = d - 1; successors.Add(pc + 1); break;
+                    case OpCode.JUMP: successors.Add(pc + ins.opA); break;
+                    case OpCode.JUMP_BACK: successors.Add(pc - ins.opA); break;
+                    case OpCode.JUMP_IF_NOT_TRUE: successors.Add(pc + ins.opA); successors.Add(pc + 1); break;
+                    case OpCode.RETURN:
+                    case OpCode.RETURN_SET:
+                    case OpCode.CLOSE_FUNCTION:
+                    case OpCode.CLOSE_CLOSURE:
+                    case OpCode.EXIT:
+                        break;
+                    default: successors.Add(pc + 1); break;
+                }
+                foreach (int t in successors)
+                {
+                    if (t < p_first || t > p_last) continue; // leaves the loop
+                    if (depth[t - p_first] < 0)
+                    {
+                        depth[t - p_first] = next;
+                        work.Push(t);
+                    }
+                    else if (depth[t - p_first] != next)
+                        return null;
+                }
+            }
+            return depth;
+        }
+
         static bool Same(Scope[] a, Scope[] b)
         {
             if (a.Length != b.Length) return false;
@@ -358,7 +432,90 @@ namespace lightningVM
 
             Dictionary<long, ParameterExpression> locals = new Dictionary<long, ParameterExpression>();
             List<ParameterExpression> variables = new List<ParameterExpression>();
+
+            // In a loop, the variables of envs already open when it starts stay at
+            // the same place while it runs, so they are kept in .NET locals:
+            // loaded on entry, written back before a call, an upvalue access
+            // or a jump out (a closure may see them through an open upvalue),
+            // and loaded again after a call.
+            int[] depth = null;
+            Dictionary<long, ParameterExpression> outer = new Dictionary<long, ParameterExpression>();
+            HashSet<long> written = new HashSet<long>();
+            ParameterExpression entry_env = Expression.Variable(typeof(int), "e0");
+            // whether a closure holds an open upvalue on one of them; only
+            // then do calls and upvalue accesses need them written back
+            ParameterExpression shared = Expression.Variable(typeof(bool), "shared");
+            if (is_loop)
+            {
+                depth = LoopDepths(body, first, last);
+                if (depth != null)
+                    for (int pc = first; pc <= last; pc++)
+                    {
+                        Instruction ins = body[pc];
+                        if (ins.opCode != OpCode.LOAD_VARIABLE && ins.opCode != OpCode.ASSIGN_VARIABLE) continue;
+                        if (depth[pc - first] < 0) continue;
+                        int k = depth[pc - first] - ins.opB;
+                        if (k > 0) continue; // an env opened inside the loop
+                        long key = ((long)(-k) << 16) | (uint)ins.opA;
+                        if (!outer.ContainsKey(key))
+                        {
+                            ParameterExpression v = Expression.Variable(U, "o" + (-k) + "_" + ins.opA);
+                            outer[key] = v;
+                            variables.Add(v);
+                        }
+                        if (ins.opCode == OpCode.ASSIGN_VARIABLE) written.Add(key);
+                    }
+                if (outer.Count > 0)
+                {
+                    variables.Add(entry_env);
+                    variables.Add(shared);
+                }
+            }
+            long OuterKey(int p_pc, Instruction p_ins)
+            {
+                if (depth == null || depth[p_pc - first] < 0) return -1;
+                int k = depth[p_pc - first] - p_ins.opB;
+                if (k > 0) return -1;
+                return ((long)(-k) << 16) | (uint)p_ins.opA;
+            }
+            Expression OuterEnv(long p_key) { return Expression.Subtract(entry_env, Expression.Constant((int)(p_key >> 16))); }
+            Expression OuterIndex(long p_key) { return Expression.Constant((int)(p_key & 0xFFFF)); }
             List<Expression> code = new List<Expression>();
+            Expression StoreAll()
+            {
+                List<Expression> store = new List<Expression>();
+                foreach (long key in written)
+                    store.Add(Call(vm, "JitStoreVariable", outer[key], OuterIndex(key), OuterEnv(key)));
+                store.Add(Expression.Empty());
+                return Expression.Block(store);
+            }
+            Expression LoadAll()
+            {
+                List<Expression> load = new List<Expression>();
+                foreach (KeyValuePair<long, ParameterExpression> o in outer)
+                    load.Add(Expression.Assign(o.Value, Call(vm, "JitLoadVariableAt", OuterIndex(o.Key), OuterEnv(o.Key))));
+                load.Add(Expression.Empty());
+                return Expression.Block(load);
+            }
+            void Spill()
+            {
+                if (written.Count > 0)
+                    code.Add(Expression.IfThen(shared, StoreAll()));
+            }
+            void Reload()
+            {
+                if (outer.Count > 0)
+                    code.Add(Expression.IfThen(shared, LoadAll()));
+            }
+            if (outer.Count > 0)
+            {
+                code.Add(Expression.Assign(entry_env, Call(vm, "JitEnv")));
+                code.Add(LoadAll());
+                Expression any = Expression.Constant(false);
+                foreach (long key in outer.Keys)
+                    any = Expression.OrElse(any, Call(vm, "JitHasUpvalue", OuterIndex(key), OuterEnv(key)));
+                code.Add(Expression.Assign(shared, any));
+            }
             List<ParameterExpression> pending = new List<ParameterExpression>();
 
             // With a direct entry the arguments start as the pending stack,
@@ -432,11 +589,19 @@ namespace lightningVM
 
             // a jump: inside the code, a goto; out of a loop, back to the
             // interpreter at the target (the pending stack is already flushed)
+            Expression Exit(int p_to)
+            {
+                List<Expression> leave = new List<Expression>();
+                foreach (long key in written)
+                    leave.Add(Call(vm, "JitStoreVariable", outer[key], OuterIndex(key), OuterEnv(key)));
+                leave.Add(Expression.Return(exit, Expression.Constant(p_to)));
+                return Expression.Block(leave);
+            }
             Expression Goto(int p_to)
             {
                 if (labels[p_to] != null)
                     return Expression.Goto(labels[p_to]);
-                return Expression.Return(exit, Expression.Constant(p_to));
+                return Exit(p_to);
             }
 
             for (int pc = first; pc <= last; pc++)
@@ -457,16 +622,51 @@ namespace lightningVM
                     switch (ins.opCode)
                     {
                         case OpCode.LOAD_VARIABLE:
-                            Push(Call(vm, "JitLoadVariable", Int(ins.opA), Int(ins.opB)));
-                            break;
+                            {
+                                long key = OuterKey(pc, ins);
+                                if (key >= 0) Push(outer[key]);
+                                else Push(Call(vm, "JitLoadVariable", Int(ins.opA), Int(ins.opB)));
+                                break;
+                            }
                         case OpCode.DECLARE_VARIABLE:
                             {
                                 code.Add(Call(vm, "JitDeclareVariable", Pop()));
                                 break;
                             }
                         case OpCode.ASSIGN_VARIABLE:
-                            Push(Call(vm, "JitAssignVariable", Int(ins.opA), Int(ins.opB), Int(ins.opC), Pop()));
+                            {
+                                long key = OuterKey(pc, ins);
+                                if (key < 0)
+                                {
+                                    Push(Call(vm, "JitAssignVariable", Int(ins.opA), Int(ins.opB), Int(ins.opC), Pop()));
+                                    break;
+                                }
+                                ParameterExpression local = outer[key];
+                                Expression v = Op("CheckValue", Pop());
+                                switch (ins.opC)
+                                {
+                                    case VM.ASSIGN: code.Add(Expression.Assign(local, v)); break;
+                                    case VM.ADDITION_ASSIGN: code.Add(Expression.Assign(local, Op("OpAdd", local, v))); break;
+                                    case VM.SUBTRACTION_ASSIGN: code.Add(Expression.Assign(local, Op("OpSub", local, v))); break;
+                                    case VM.MULTIPLICATION_ASSIGN: code.Add(Expression.Assign(local, Op("OpMul", local, v))); break;
+                                    case VM.DIVISION_ASSIGN: code.Add(Expression.Assign(local, Op("OpDiv", local, v))); break;
+                                    default: rejectReason = "assign operator"; return null;
+                                }
+                                Push(local);
+                                break;
+                            }
+                        case OpCode.LOAD_UPVALUE:
+                            Spill();
+                            Push(Call(vm, "JitUpvalue", Int(ins.opA)));
                             break;
+                        case OpCode.ASSIGN_UPVALUE:
+                            {
+                                Expression v = Pop();
+                                Spill();
+                                Push(Call(vm, "JitAssignUpvalue", Int(ins.opA), Int(ins.opB), v));
+                                Reload();
+                                break;
+                            }
                         case OpCode.OPEN_ENV: code.Add(Call(vm, "JitOpenEnv")); break;
                         case OpCode.CLOSE_ENV: code.Add(Call(vm, "JitCloseEnv")); break;
                         case OpCode.RETURN:
@@ -476,7 +676,7 @@ namespace lightningVM
                         case OpCode.EXIT:
                             // the interpreter runs this one
                             Flush();
-                            code.Add(Expression.Return(exit, Expression.Constant(pc)));
+                            code.Add(Exit(pc));
                             break;
                         default:
                             handled = false;
@@ -580,6 +780,18 @@ namespace lightningVM
                     case OpCode.SUBTRACT: Binary("Sub"); break;
                     case OpCode.MULTIPLY: Binary("Mul"); break;
                     case OpCode.DIVIDE: Binary("OpDiv"); break;
+                    case OpCode.EQUALS when Fused("EqB", false): break;
+                    case OpCode.NOT_EQUALS when Fused("NeB", false): break;
+                    case OpCode.GREATER_EQUALS when Fused("GeB", false): break;
+                    case OpCode.LESS_EQUALS when Fused("LeB", false): break;
+                    case OpCode.GREATER when Fused("GtB", false): break;
+                    case OpCode.LESS when Fused("LtB", false): break;
+                    case OpCode.LESS_IMMEDIATE when Fused("LtIB", true): break;
+                    case OpCode.LESS_EQUALS_IMMEDIATE when Fused("LeIB", true): break;
+                    case OpCode.GREATER_IMMEDIATE when Fused("GtIB", true): break;
+                    case OpCode.GREATER_EQUALS_IMMEDIATE when Fused("GeIB", true): break;
+                    case OpCode.EQUALS_IMMEDIATE when Fused("EqIB", true): break;
+                    case OpCode.NOT_EQUALS_IMMEDIATE when Fused("NeIB", true): break;
                     case OpCode.EQUALS: Binary("Eq"); break;
                     case OpCode.NOT_EQUALS: Binary("Ne"); break;
                     case OpCode.GREATER_EQUALS: Binary("Ge"); break;
@@ -610,11 +822,15 @@ namespace lightningVM
                             for (int k = 0; k < ins.opA; k++)
                                 call_args.Add(Pop());
                             Flush();
+                            Spill();
                             Push(Call(vm, "JitCall" + ins.opA, call_args.ToArray()));
+                            Reload();
                             break;
                         }
                         Flush();
+                        Spill();
                         Push(Call(vm, "JitCall", Int(ins.opA)));
+                        Reload();
                         break;
                     default:
                         rejectReason = ins.opCode.ToString();
@@ -622,6 +838,29 @@ namespace lightningVM
                 }
 
                 continue;
+                // A comparison followed by JUMP_IF_NOT_TRUE becomes one branch
+                // on a .NET bool (same result: the comparison makes a Bool).
+                bool Fused(string p_op, bool p_immediate)
+                {
+                    if (pc + 1 > last || target[pc + 1] || body[pc + 1].opCode != OpCode.JUMP_IF_NOT_TRUE)
+                        return false;
+                    Expression test;
+                    if (p_immediate)
+                        test = Op(p_op, Pop(), Long(ins.opA));
+                    else
+                    {
+                        Expression rhs = Pop();
+                        Expression lhs = Pop();
+                        test = Op(p_op, lhs, rhs);
+                    }
+                    ParameterExpression b = Expression.Variable(typeof(bool), "c" + pc);
+                    variables.Add(b);
+                    code.Add(Expression.Assign(b, test));
+                    Flush();
+                    code.Add(Expression.IfThen(Expression.Not(b), Goto(pc + 1 + body[pc + 1].opA)));
+                    pc++; // the JUMP_IF_NOT_TRUE
+                    return true;
+                }
                 void Binary(string p_op)
                 {
                     Expression rhs = Pop();
@@ -710,9 +949,24 @@ namespace lightningVM
             if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue * b.floatValue);
             return b * a;
         }
-        public static Unit OpAdd(Unit a, Unit b) { return a + b; }
-        public static Unit OpSub(Unit a, Unit b) { return a - b; }
-        public static Unit OpMul(Unit a, Unit b) { return a * b; }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit OpAdd(Unit a, Unit b)
+        {
+            if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue + b.integerValue);
+            return a + b;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit OpSub(Unit a, Unit b)
+        {
+            if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue - b.integerValue);
+            return a - b;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit OpMul(Unit a, Unit b)
+        {
+            if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue * b.integerValue);
+            return a * b;
+        }
         public static Unit OpDiv(Unit a, Unit b) { return a / b; }
         public static Unit Neg(Unit a) { return -a; }
         public static Unit Append(Unit a, Unit b) { return new Unit(a.ToString() + b.ToString()); }
@@ -720,34 +974,46 @@ namespace lightningVM
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Eq(Unit lhs, Unit rhs) { return new Unit(VM.FastEquals(rhs, lhs)); }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool EqB(Unit lhs, Unit rhs) { return VM.FastEquals(rhs, lhs); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool NeB(Unit lhs, Unit rhs) { return !VM.FastEquals(rhs, lhs); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Ne(Unit lhs, Unit rhs) { return new Unit(!VM.FastEquals(rhs, lhs)); }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Unit Ge(Unit lhs, Unit rhs)
+        public static Unit Ge(Unit lhs, Unit rhs) { return new Unit(GeB(lhs, rhs)); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool GeB(Unit lhs, Unit rhs)
         {
-            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue >= rhs.integerValue);
-            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue >= rhs.floatValue);
-            return new Unit(lhs.CompareTo(rhs) >= 0);
+            if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue >= rhs.integerValue;
+            if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue >= rhs.floatValue;
+            return lhs.CompareTo(rhs) >= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Unit Le(Unit lhs, Unit rhs)
+        public static Unit Le(Unit lhs, Unit rhs) { return new Unit(LeB(lhs, rhs)); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool LeB(Unit lhs, Unit rhs)
         {
-            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue <= rhs.integerValue);
-            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue <= rhs.floatValue);
-            return new Unit(lhs.CompareTo(rhs) <= 0);
+            if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue <= rhs.integerValue;
+            if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue <= rhs.floatValue;
+            return lhs.CompareTo(rhs) <= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Unit Gt(Unit lhs, Unit rhs)
+        public static Unit Gt(Unit lhs, Unit rhs) { return new Unit(GtB(lhs, rhs)); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool GtB(Unit lhs, Unit rhs)
         {
-            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue > rhs.integerValue);
-            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue > rhs.floatValue);
-            return new Unit(lhs.CompareTo(rhs) > 0);
+            if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue > rhs.integerValue;
+            if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue > rhs.floatValue;
+            return lhs.CompareTo(rhs) > 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Unit Lt(Unit lhs, Unit rhs)
+        public static Unit Lt(Unit lhs, Unit rhs) { return new Unit(LtB(lhs, rhs)); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool LtB(Unit lhs, Unit rhs)
         {
-            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue < rhs.integerValue);
-            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue < rhs.floatValue);
-            return new Unit(lhs.CompareTo(rhs) < 0);
+            if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue < rhs.integerValue;
+            if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue < rhs.floatValue;
+            return lhs.CompareTo(rhs) < 0;
         }
         public static Unit Not(Unit a) { return new Unit(!a.ToBool()); }
         public static Unit And(Unit a, Unit b) { return new Unit(a.ToBool() && b.ToBool()); }
@@ -779,10 +1045,22 @@ namespace lightningVM
             return new Unit(a.CompareTo(new Unit((Integer)k)) < 0);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool LtIB(Unit a, long k)
+        {
+            if (a.IsInteger) return a.integerValue < k;
+            return a.CompareTo(new Unit((Integer)k)) < 0;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit LeI(Unit a, long k)
         {
             if (a.IsInteger) return new Unit(a.integerValue <= k);
             return new Unit(a.CompareTo(new Unit((Integer)k)) <= 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool LeIB(Unit a, long k)
+        {
+            if (a.IsInteger) return a.integerValue <= k;
+            return a.CompareTo(new Unit((Integer)k)) <= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit GtI(Unit a, long k)
@@ -791,10 +1069,22 @@ namespace lightningVM
             return new Unit(a.CompareTo(new Unit((Integer)k)) > 0);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool GtIB(Unit a, long k)
+        {
+            if (a.IsInteger) return a.integerValue > k;
+            return a.CompareTo(new Unit((Integer)k)) > 0;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit GeI(Unit a, long k)
         {
             if (a.IsInteger) return new Unit(a.integerValue >= k);
             return new Unit(a.CompareTo(new Unit((Integer)k)) >= 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool GeIB(Unit a, long k)
+        {
+            if (a.IsInteger) return a.integerValue >= k;
+            return a.CompareTo(new Unit((Integer)k)) >= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit EqI(Unit a, long k)
@@ -802,9 +1092,19 @@ namespace lightningVM
             return new Unit(a.IsInteger ? a.integerValue == k : VM.FastEquals(new Unit((Integer)k), a));
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool EqIB(Unit a, long k)
+        {
+            return a.IsInteger ? a.integerValue == k : VM.FastEquals(new Unit((Integer)k), a);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit NeI(Unit a, long k)
         {
             return new Unit(a.IsInteger ? a.integerValue != k : !VM.FastEquals(new Unit((Integer)k), a));
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool NeIB(Unit a, long k)
+        {
+            return a.IsInteger ? a.integerValue != k : !VM.FastEquals(new Unit((Integer)k), a);
         }
     }
 }

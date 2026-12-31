@@ -87,4 +87,23 @@ for (var s = 0; s < 300; s++)
     depois = depois + 1
 assert(depois, 300, "laço depois de um erro")
 
+// o laço guarda variáveis de fora em variáveis .NET: uma closure que lê e
+// muda essas variáveis (upvalue aberto) tem que ver o valor certo
+{
+    var visto = 0
+    var x = 0
+    function le_x() { return x }
+    function soma_x() { x = x + 100; return x }
+    var acumulado = 0
+    for (var v = 0; v < 500; v++)
+    {
+        x = x + 1
+        acumulado = acumulado + le_x()
+        if (v == 250)
+            soma_x()
+    }
+    assert(x, 600, "upvalue aberto mudado pela closure")
+    assert(acumulado, 125250 + 100 * 249, "closure lê a variável do laço")
+}
+
 return assert_counter.get_error_counter()
