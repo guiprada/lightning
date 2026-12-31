@@ -1,0 +1,9 @@
+; espera: points past the data
+.celeste-ir 1
+.module "tests.erros.12_ir_dado_inexistente"
+.data 0 int 1
+.main
+    LOAD_DATA 3
+    RETURN
+    EXIT
+.end

@@ -1,0 +1,8 @@
+; espera: unknown label fim
+.celeste-ir 1
+.module "tests.erros.09_ir_rotulo_desconhecido"
+.main
+    LOAD_TRUE
+    JUMP_IF_NOT_TRUE fim
+    EXIT
+.end

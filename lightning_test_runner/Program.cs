@@ -1,6 +1,7 @@
 // Executor da suíte de testes da Lightning.
 //
-// Roda cada arquivo de lightning_programs/tests/<categoria>/*.ltn em um processo
+// Roda cada arquivo de lightning_programs/tests/<categoria>/*.ltn (e *.ltna, o IR
+// em texto) em um processo
 // próprio do interpretador, com tempo limite, e mostra o resultado por arquivo.
 //
 //   - Testes comuns passam quando o programa termina com "Program returned: 0"
@@ -20,7 +21,8 @@
 //   --benchmarks               roda lightning_programs/benchmarks/*.ltn e mede o tempo
 //   --vezes <n>                quantas vezes rodar cada benchmark (padrão 5)
 //   --salvar                   junta o resultado em benchmarks/resultados.tsv
-//   --compilado                compila cada teste para .ltnc (-c) e roda o .ltnc,
+//   --compilado                compila cada teste para .ltnc (-c), confere que o IR
+//                              (.ltna, -d e -a) devolve o mesmo bytecode, roda o .ltnc
 //                              e confere que arquivos .ltnc estragados são recusados
 // Filtros: partes do nome, como "tipos" ou "tabelas/map".
 
@@ -55,6 +57,7 @@ namespace lightningTestRunner
         const string ErrorsFolder = "erros";
         const string SupportFolder = "apoio";
         const string ExpectPrefix = "// espera:";
+        const string ExpectPrefixIR = "; espera:";   // em arquivos de IR (.ltna)
 
         static int Main(string[] args)
         {
@@ -227,6 +230,18 @@ namespace lightningTestRunner
                     return new Outcome { Passed = true, Output = c.Output, Milliseconds = c.Milliseconds };
                 return new Outcome { Passed = false, Reason = "não compilou para .ltnc (código " + c.ExitCode + ")", Output = c.Output, Milliseconds = c.Milliseconds };
             }
+            // The IR must give back the same bytecode: .ltnc -> .ltna -> .ltnc.
+            string ir_path = Path.ChangeExtension(output_path, ".ltna");
+            string back_path = output_path + ".2";
+            Outcome d = Run(interpreter, programs_dir, t, timeout_seconds, new[] { "-d", output_path, "-o", ir_path });
+            Outcome a = d.ExitCode == 0
+                ? Run(interpreter, programs_dir, t, timeout_seconds, new[] { "-a", ir_path, "-o", back_path })
+                : d;
+            if (a.ExitCode != 0 || !File.Exists(back_path))
+                return new Outcome { Passed = false, Reason = "a ida e volta pelo IR falhou", Output = a.Output, Milliseconds = c.Milliseconds };
+            if (!File.ReadAllBytes(output_path).AsSpan().SequenceEqual(File.ReadAllBytes(back_path)))
+                return new Outcome { Passed = false, Reason = "a ida e volta pelo IR mudou o bytecode (" + ir_path + ")", Output = "", Milliseconds = c.Milliseconds };
+
             TestCase run = new TestCase { Path = output_path, Name = t.Name, ExpectsError = t.ExpectsError, Expected = t.Expected };
             Outcome o = Run(interpreter, programs_dir, run, timeout_seconds);
             o.Milliseconds += c.Milliseconds;
@@ -371,7 +386,11 @@ namespace lightningTestRunner
                 string category = Path.GetFileName(category_dir);
                 if (category == SupportFolder)
                     continue;
-                foreach (string file in Directory.GetFiles(category_dir, "*.ltn").OrderBy(f => f, StringComparer.Ordinal))
+                IEnumerable<string> files = Directory.GetFiles(category_dir, "*.ltn")
+                    .Concat(Directory.GetFiles(category_dir, "*.ltna"))
+                    .Distinct() // no Windows, "*.ltn" também pega .ltna
+                    .OrderBy(f => f, StringComparer.Ordinal);
+                foreach (string file in files)
                 {
                     string name = category + "/" + Path.GetFileNameWithoutExtension(file);
                     if (filters.Count > 0 && !filters.Any(f => name.Contains(f)))
@@ -389,6 +408,8 @@ namespace lightningTestRunner
                         first = first.TrimStart('\uFEFF').Trim();
                         if (first.StartsWith(ExpectPrefix))
                             t.Expected = first.Substring(ExpectPrefix.Length).Trim();
+                        else if (first.StartsWith(ExpectPrefixIR))
+                            t.Expected = first.Substring(ExpectPrefixIR.Length).Trim();
                     }
                     tests.Add(t);
                 }

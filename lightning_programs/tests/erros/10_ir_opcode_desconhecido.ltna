@@ -1,0 +1,7 @@
+; espera: unknown opcode PUSH
+.celeste-ir 1
+.module "tests.erros.10_ir_opcode_desconhecido"
+.main
+    PUSH 1
+    EXIT
+.end

@@ -68,7 +68,7 @@ Base comum para o compilador onboard, para o JIT e para os backends.
 - Formato `.ltnc` documentado, com `require` de `.ltnc`. Feito em 31/12 (ver
   Diário).
 - Um IR textual, legível e estável, entre o AST e o bytecode. É ele que outras
-  linguagens vão gerar.
+  linguagens vão gerar. Feito em 31/12: `docs/ir.md`.
 
 ## Fase 5: compilador onboard
 
@@ -209,6 +209,19 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   foram compiladas e a relocação procura por esse nome, então um `.ltnc`
   renomeado é recusado ("compiled as module X but required as Y") em vez de
   quebrar na relocação. O modo `--compilado` testa os dois casos.
-- Próximo: o IR textual da Fase 4. Na velocidade, o
+- 31/12: o IR em texto (Fase 4, segunda parte), descrito em `docs/ir.md`.
+  `.ltna` é o programa compilado escrito uma instrução por linha, com rótulos
+  nos saltos e nomes nas globais e intrínsecas, para que um compilador de
+  outra linguagem gere IR sem contar instruções nem saber a ordem do prelude.
+  `lightning_interpreter -d` escreve o IR, `-a` monta, e um `.ltna` roda
+  direto. A ida e volta `.ltnc → .ltna → .ltnc` dá os mesmos bytes nos 48
+  testes (o modo `--compilado` confere). Testes novos: `ir/soma.ltna`, um laço
+  escrito à mão, e `erros/09` a `12` (rótulo, opcode e nome desconhecidos,
+  dado inexistente). O executor agora também roda arquivos `.ltna`.
+- Próximo: verificar a pilha ao ler IR (para um IR gerado errado falhar na
+  leitura, não no meio da execução) e começar a Fase 5, o compilador onboard
+  gerando IR. Na velocidade, o que ainda pesa é o despacho de
+  `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as chamadas de
+  função. Na velocidade, o
   que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
   `CalculateEnvShift` e as chamadas de função.

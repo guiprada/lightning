@@ -1,0 +1,7 @@
+; espera: unknown name escreve for LOAD_GLOBAL
+.celeste-ir 1
+.module "tests.erros.11_ir_nome_desconhecido"
+.main
+    LOAD_GLOBAL escreve
+    EXIT
+.end

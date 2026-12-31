@@ -15,29 +15,152 @@ namespace interpreter
     {
         static void Main(string[] args)
         {
-            if (args.Length == 1 && args[0] != "-c" && args[0] != "--compilar")
-            {
+            if (args.Length == 1 && !args[0].StartsWith("-"))
                 Environment.Exit(RunFile(args[0]));
-            }
-            else if ((args.Length == 2 || args.Length == 4) && (args[0] == "-c" || args[0] == "--compilar"))
-            {
-                string output = null;
-                if (args.Length == 4)
-                {
-                    if (args[2] != "-o") Usage();
-                    output = args[3];
-                }
-                Environment.Exit(CompileFile(args[1], output));
-            }
-            else
+
+            if (args.Length != 2 && args.Length != 4)
                 Usage();
+            string output = null;
+            if (args.Length == 4)
+            {
+                if (args[2] != "-o") Usage();
+                output = args[3];
+            }
+            switch (args[0])
+            {
+                case "-c":
+                case "--compilar":
+                    Environment.Exit(CompileFile(args[1], output));
+                    break;
+                case "-d":
+                case "--desmontar":
+                    Environment.Exit(DisassembleFile(args[1], output));
+                    break;
+                case "-a":
+                case "--montar":
+                    Environment.Exit(AssembleFile(args[1], output));
+                    break;
+                default:
+                    Usage();
+                    break;
+            }
         }
 
         static void Usage()
         {
-            Console.WriteLine("Usage: lightning_interpreter [script.ltn | program.ltnc]");
-            Console.WriteLine("       lightning_interpreter -c script.ltn [-o program.ltnc]");
+            Console.WriteLine("Usage: lightning_interpreter <file>          run a .ltn script, a .ltnc program or a .ltna IR file");
+            Console.WriteLine("       lightning_interpreter -c <file.ltn|.ltna> [-o out.ltnc]   compile to bytecode");
+            Console.WriteLine("       lightning_interpreter -d <file.ltn|.ltnc> [-o out.ltna]   write the IR (to the screen without -o)");
+            Console.WriteLine("       lightning_interpreter -a <file.ltna> [-o out.ltnc]        same as -c for an IR file");
             Environment.Exit(64);
+        }
+
+        // Any of the three kinds of file, as a Chunk. Prints the error and
+        // returns null when it can not be read.
+        static Chunk LoadAny(string path)
+        {
+            if (ChunkFile.IsCompiledFile(path))
+            {
+                try
+                {
+                    return ChunkFile.Load(path, Prelude.GetPrelude());
+                }
+                catch (InvalidDataException e)
+                {
+                    Console.WriteLine("Load Error!");
+                    Console.WriteLine("  - " + e.Message);
+                    return null;
+                }
+            }
+            string input = ReadSource(path);
+            if (IsIRText(input))
+            {
+                try
+                {
+                    return ChunkText.Read(input, Prelude.GetPrelude());
+                }
+                catch (FormatException e)
+                {
+                    Console.WriteLine("IR Error!");
+                    Console.WriteLine("  - " + e.Message);
+                    return null;
+                }
+            }
+            return Compile(input, lightningPath.ModuleName(path));
+        }
+
+        static bool IsIRText(string text)
+        {
+            foreach (string raw in text.Split('\n'))
+            {
+                string line = raw.Trim().TrimStart('\uFEFF');
+                if (line.Length == 0 || line.StartsWith(";")) continue;
+                return line.StartsWith(".celeste-ir");
+            }
+            return false;
+        }
+
+        static int RunFile(string path)
+        {
+            Chunk chunk = LoadAny(path);
+            return chunk == null ? 1 : RunChunk(chunk);
+        }
+
+        static int CompileFile(string path, string output)
+        {
+            Chunk chunk = LoadAny(path);
+            if (chunk == null)
+                return 1;
+            output ??= System.IO.Path.ChangeExtension(path, ChunkFile.Extension);
+            try
+            {
+                ChunkFile.Save(chunk, output);
+            }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
+            {
+                Console.WriteLine("Could not write " + output + ": " + e.Message);
+                return 1;
+            }
+            Console.WriteLine("Compiled " + path + " -> " + output);
+            return 0;
+        }
+
+        static int AssembleFile(string path, string output)
+        {
+            return CompileFile(path, output);
+        }
+
+        static int DisassembleFile(string path, string output)
+        {
+            Chunk chunk = LoadAny(path);
+            if (chunk == null)
+                return 1;
+            string text;
+            try
+            {
+                text = ChunkText.Write(chunk);
+            }
+            catch (FormatException e)
+            {
+                Console.WriteLine("Could not write the IR: " + e.Message);
+                return 1;
+            }
+            if (output == null)
+            {
+                Console.Write(text);
+                return 0;
+            }
+            try
+            {
+                File.WriteAllText(output, text);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Console.WriteLine("Could not write " + output + ": " + e.Message);
+                return 1;
+            }
+            Console.WriteLine("Wrote " + path + " -> " + output);
+            return 0;
         }
 
         static string ReadSource(string path)
@@ -54,52 +177,6 @@ namespace interpreter
                 Environment.Exit(65);
                 return null;
             }
-        }
-
-        static int RunFile(string path)
-        {
-            if (ChunkFile.IsCompiledFile(path))
-            {
-                Chunk compiled;
-                try
-                {
-                    compiled = ChunkFile.Load(path, Prelude.GetPrelude());
-                }
-                catch (InvalidDataException e)
-                {
-                    Console.WriteLine("Load Error!");
-                    Console.WriteLine("  - " + e.Message);
-                    return 1;
-                }
-                return RunChunk(compiled);
-            }
-            string input = ReadSource(path);
-            string name = lightningPath.ModuleName(path);
-            Chunk chunk = Compile(input, name);
-            if (chunk == null)
-                return 1;
-            return RunChunk(chunk);
-        }
-
-        static int CompileFile(string path, string output)
-        {
-            string input = ReadSource(path);
-            string name = lightningPath.ModuleName(path);
-            Chunk chunk = Compile(input, name);
-            if (chunk == null)
-                return 1;
-            output ??= System.IO.Path.ChangeExtension(path, ChunkFile.Extension);
-            try
-            {
-                ChunkFile.Save(chunk, output);
-            }
-            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
-            {
-                Console.WriteLine("Could not write " + output + ": " + e.Message);
-                return 1;
-            }
-            Console.WriteLine("Compiled " + path + " -> " + output);
-            return 0;
         }
 
         static void PrintErrors(List<string> p_errors)

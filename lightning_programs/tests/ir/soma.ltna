@@ -1,0 +1,41 @@
+.celeste-ir 1
+; Escrito à mão: soma de 1 a 10 com um laço, sem passar pelo compilador.
+; Roda com:  lightning_interpreter tests/ir/soma.ltna
+.module "tests.ir.soma"
+.global "total"
+.global "i"
+.data 0 int 0
+.data 1 string "soma de 1 a 10 = "
+.data 2 int 55
+.main
+    LOAD_DATA 0
+    DECLARE_GLOBAL                  ; total = 0
+    LOAD_DATA 0
+    DECLARE_GLOBAL                  ; i = 0
+laco:
+    LOAD_GLOBAL i
+    LESS_IMMEDIATE 10
+    JUMP_IF_NOT_TRUE fim            ; while (i < 10)
+    LOAD_GLOBAL i
+    ADD_IMMEDIATE 1
+    ASSIGN_GLOBAL i 0               ; i = i + 1 (0 = atribuição simples)
+    POP
+    LOAD_GLOBAL total
+    LOAD_GLOBAL i
+    ADD
+    ASSIGN_GLOBAL total 0           ; total = total + i
+    POP
+    JUMP_BACK laco
+fim:
+    LOAD_DATA 1
+    LOAD_GLOBAL total
+    APPEND
+    LOAD_GLOBAL write_line
+    CALL
+    POP
+    LOAD_GLOBAL total
+    LOAD_DATA 2
+    SUBTRACT                        ; devolve 0 quando total é 55
+    RETURN
+    EXIT
+.end
