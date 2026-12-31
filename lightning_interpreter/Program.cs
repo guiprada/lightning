@@ -36,6 +36,10 @@ namespace interpreter
                 case "--desmontar":
                     Environment.Exit(DisassembleFile(args[1], output));
                     break;
+                case "-w":
+                case "--wasm":
+                    Environment.Exit(WasmFile(args[1], output));
+                    break;
                 case "-a":
                 case "--montar":
                     Environment.Exit(AssembleFile(args[1], output));
@@ -52,6 +56,7 @@ namespace interpreter
             Console.WriteLine("       lightning_interpreter -c <file.ltn|.ltna> [-o out.ltnc]   compile to bytecode");
             Console.WriteLine("       lightning_interpreter -d <file.ltn|.ltnc> [-o out.ltna]   write the IR (to the screen without -o)");
             Console.WriteLine("       lightning_interpreter -a <file.ltna> [-o out.ltnc]        same as -c for an IR file");
+            Console.WriteLine("       lightning_interpreter -w <file.ltn|.ltnc|.ltna> [-o out.wasm] the integer functions as a WebAssembly module");
             Environment.Exit(64);
         }
 
@@ -138,6 +143,31 @@ namespace interpreter
         static int AssembleFile(string path, string output)
         {
             return CompileFile(path, output);
+        }
+
+        // The functions that use only integers, as a .wasm module (see
+        // lightning/Compiler/WasmBackend.cs); says which were left out and why.
+        static int WasmFile(string path, string output)
+        {
+            Chunk chunk = LoadAny(path);
+            if (chunk == null)
+                return 1;
+            WasmBackend.Result result = WasmBackend.Compile(chunk);
+            output ??= Path.ChangeExtension(path, ".wasm");
+            try
+            {
+                File.WriteAllBytes(output, result.Module);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Console.WriteLine("Could not write " + output + ": " + e.Message);
+                return 1;
+            }
+            Console.WriteLine("wasm: " + output + " (" + result.Module.Length + " bytes), exports: " +
+                (result.Exported.Count == 0 ? "none" : string.Join(", ", result.Exported)));
+            foreach (KeyValuePair<string, string> skipped in result.Skipped)
+                Console.WriteLine("  left out: " + skipped.Key + " (" + skipped.Value + ")");
+            return 0;
         }
 
         static int DisassembleFile(string path, string output)

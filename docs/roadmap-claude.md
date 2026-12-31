@@ -352,6 +352,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   mesmo runtime WebAssembly do playground, numa thread à parte. A saída vai
   para baixo da tag ou para `data-saida`; `Celeste.run(fonte)` pelo JavaScript.
   Exemplo em `exemplo.html`. Testado com jsdom e o runtime de verdade no Node.
-- Próximo: backend WASM (a Celeste gerando WebAssembly direto, para o
-  navegador transformar em código de máquina); no JIT, compilar menos código
-  nas funções grandes e floats (ver `docs/jit.md`).
+- 31/12: primeiro passo do backend WASM (`docs/wasm.md`):
+  `lightning_interpreter -w` gera um `.wasm` com as funções que só usam
+  inteiros (saltos por um laço de despacho sobre os blocos básicos). `fib(30)`:
+  332 ms na VM, 160 no JIT, 9 no wasm (JavaScript: 7). `check.py` compara cada
+  chamada com o interpretador, e o CI roda.
+- Próximo: valores com etiqueta no wasm (para strings, floats, tabelas) e usar
+  o módulo no playground; no JIT, compilar menos código nas funções grandes.

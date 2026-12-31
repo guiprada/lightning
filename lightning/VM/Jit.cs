@@ -347,7 +347,7 @@ namespace lightningVM
             }
         }
 
-        struct Scope
+        internal struct Scope
         {
             public int id;     // pc of the OPEN_ENV
             public int count;  // variables declared so far
@@ -355,7 +355,7 @@ namespace lightningVM
 
         // The open envs at each instruction, found by walking the control
         // flow; null when the function uses something not supported.
-        static Scope[][] Analyse(List<Instruction> p_body, ref string rejectReason)
+        internal static Scope[][] Analyse(List<Instruction> p_body, ref string rejectReason)
         {
             int n = p_body.Count;
             Scope[][] states = new Scope[n][];

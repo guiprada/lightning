@@ -1,0 +1,97 @@
+// Funções só com inteiros, que o backend WASM compila.
+// Cada linha "// confere:" é uma chamada que check.py roda nos dois lados.
+// confere: soma(10, 3)
+// confere: fib(25)
+// confere: laco(100000)
+// confere: mdc(48, 18)
+// confere: mdc(17, 5)
+// confere: fatorial(20)
+// confere: fatorial(25)
+// confere: sinal(-5)
+// confere: sinal(-1)
+// confere: sinal(0)
+// confere: sinal(7)
+// confere: collatz(27)
+// confere: maior(3, 9, 4)
+// confere: maior(-3, -9, -4)
+// confere: potencia(3, 13)
+// confere: primos_ate(1000)
+// confere: divisao(-7, 2)
+// confere: negativo(5)
+// confere: chama_soma(10, 3)
+// confere: chama_maior(1, 2)
+function soma(a, b) { return a - b }
+function fib(n)
+{
+    if (n < 2)
+        return n
+    return fib(n - 1) + fib(n - 2)
+}
+function laco(n)
+{
+    var soma = 0
+    for (var i = 0; i < n; i++)
+        soma = soma + i * 3 - i
+    return soma
+}
+function mdc(a, b)
+{
+    while (b != 0)
+    {
+        var t = b
+        b = a - (a / b) * b
+        a = t
+    }
+    return a
+}
+function fatorial(n) { var r = 1; for (var i = 2; i <= n; i++) r *= i; return r }
+function sinal(x) { if (x < 0 and x != -1) return -1; if (!(x > 0)) return 0; return 1 }
+function collatz(n)
+{
+    var passos = 0
+    while (n != 1)
+    {
+        if (n - (n / 2) * 2 == 0)
+            n = n / 2
+        else
+            n = 3 * n + 1
+        passos++
+    }
+    return passos
+}
+function maior(a, b, c)
+{
+    var m = a
+    if (b > m) m = b
+    if (c > m or false) m = c
+    return m
+}
+function potencia(b, e)
+{
+    var r = 1
+    while (e > 0)
+    {
+        r = r * b
+        e -= 1
+    }
+    return r
+}
+function eh_primo(n)
+{
+    if (n < 2) return 0
+    for (var d = 2; d * d <= n; d++)
+        if (n - (n / d) * d == 0)
+            return 0
+    return 1
+}
+function primos_ate(n)
+{
+    var conta = 0
+    for (var i = 0; i <= n; i++)
+        conta += eh_primo(i)
+    return conta
+}
+function divisao(a, b) { return a / b }
+function negativo(x) { return -x }
+function chama_soma(a, b) { return soma(a, b) * 10 + soma(b, a) }
+function chama_maior(a, b) { return maior(a, b, 0) * 100 + maior(b, 0, a) * 10 + maior(0, a, b) }

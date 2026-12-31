@@ -1,0 +1,14 @@
+// Funções que o backend ainda deixa de fora: check.py confere que elas não
+// aparecem no módulo, e que as outras continuam certas.
+// confere: dobro(21)
+// fora: texto
+// fora: chama_texto
+// fora: real
+// fora: tabela
+// fora: sem_retorno
+function dobro(x) { return x * 2 }
+function texto(n) { return "x" .. n }
+function chama_texto(n) { return texto(n) }
+function real(x) { return x + 0.5 }
+function tabela(n) { var t = [n]; return t[0] }
+function sem_retorno(n) { var y = n }
