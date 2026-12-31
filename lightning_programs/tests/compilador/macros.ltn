@@ -1,0 +1,35 @@
+// Macros do compilador em Celeste (compilador/expansor.ltn).
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var compilador = require("compilador/compilador.ltn")
+
+function roda(fonte) {
+	var r = compilador.rodar(fonte, "teste_macro")
+	if (r:is_error()) { return "erro: " .. r:get_error() }
+	return r:unwrap()
+}
+
+// uma macro de comando
+var unless = "macro unless(cond, corpo) {\n return ast.se(ast.nao(cond), corpo, false)\n}\n"
+assert(roda(unless .. "var s = \"\"\nunless!(1 > 2, { s = \"rodou\" })\nreturn s"), "rodou", "unless")
+assert(roda(unless .. "var s = \"nao\"\nunless!(2 > 1, { s = \"rodou\" })\nreturn s"), "nao", "unless falso")
+
+// uma macro de expressão
+assert(roda("macro quadrado(x) {\n return ast.binario(\"*\", x, x)\n}\nreturn quadrado!(7) + 1"), 50, "quadrado")
+
+// higiene: o tmp da macro não é o tmp de quem chama
+var troca = "macro troca(a, b) {\n return ast.bloco([ast.declara(\"tmp\", a), ast.atribui(a, b), ast.atribui(b, ast.nome(\"tmp\", false))])\n}\n"
+assert(roda(troca .. "var tmp = 1\nvar y = 2\ntroca!(tmp, y)\nreturn tmp * 10 + y"), 21, "troca com tmp")
+
+// higiene num laço: o contador da macro não esconde o i do usuário
+var repete = "macro repete(n, corpo) {\n var i = ast.nome(\"i\", false)\n return ast.bloco([ast.declara(\"i\", ast.numero(0)), ast.enquanto(ast.binario(\"<\", i, n), ast.bloco([corpo, ast.atribui(i, ast.binario(\"+\", i, ast.numero(1)))]))])\n}\n"
+assert(roda(repete .. "var i = 100\nvar soma = 0\nrepete!(3, { soma = soma + i })\nreturn soma"), 300, "repete usa o i do usuario")
+
+// uma macro que usa outra
+assert(roda(unless .. "macro quando(c, corpo) {\n return ast.macro(\"unless\", [ast.nao(c), corpo])\n}\nvar s = 0\nquando!(1 < 2, { s = 5 })\nreturn s"), 5, "macro usando macro")
+
+// erros
+assert(to_string(roda("return nada!(1)")):contains("macro nada"), true, "macro nao declarada")
+assert(to_string(roda("macro ruim() {\n return 1 + \"a\"\n}\nreturn ruim!()")):contains("a macro ruim falhou"), true, "macro que falha")
+
+return assert_counter.get_error_counter()

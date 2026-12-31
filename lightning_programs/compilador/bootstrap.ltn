@@ -12,7 +12,7 @@
 
 var bootstrap = [:]
 
-bootstrap.arquivos = ["lexico", "sintaxe", "gerador", "compilador"]
+bootstrap.arquivos = ["ast", "lexico", "sintaxe", "gerador", "expansor", "compilador"]
 
 // troca todas as ocorrências de de por para
 function troca(texto, de, para) {

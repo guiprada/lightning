@@ -127,8 +127,31 @@ function indice_de_metodo() {
 	return [modo: "metodo", nome: "", expr: false, linha: 0, coluna: 0]
 }
 
+// nome!(a, { ... }): chamada de macro, com o '!' colado no nome (ver
+// expansor.ltn). Cada argumento é uma expressão ou um bloco.
+function chamada_de_macro(nome) {
+	avanca() // !
+	espera("(", "esperava '(' depois de '!'")
+	var n = no("macro_chamada", nome)
+	n.nome = nome.texto
+	n.argumentos = []
+	if (!olha(")")) {
+		var mais = true
+		while (mais) {
+			if (olha("{")) { n.argumentos:push(comando()) } else { n.argumentos:push(expressao()) }
+			mais = aceita(",")
+		}
+	}
+	espera(")", "esperava ')' fechando a chamada da macro")
+	return n
+}
+
 function variavel() {
 	var nome = avanca()
+	var t = atual()
+	if (t.tipo == "!" and !t.quebra and t.linha == nome.linha and t.coluna == nome.coluna + nome.texto:length() and olha_seguinte("(")) {
+		return chamada_de_macro(nome)
+	}
 	var n = no("variavel", nome)
 	n.nome = nome.texto
 	n.anonima = false
@@ -275,7 +298,23 @@ comando = function() {
 	return n
 }
 
+// macro nome(params) { corpo }: "macro" não é palavra reservada (o
+// compilador em C# não tem macros), só abre uma declaração quando vem
+// seguida de um nome e de '('.
+function declaracao_macro() {
+	avanca() // macro
+	var nome = espera("nome", "esperava o nome da macro")
+	var n = no("macro_def", nome)
+	n.nome = nome.texto
+	n.parametros = parametros()
+	n.corpo = corpo_de_funcao()
+	return n
+}
+
 declaracao = function() {
+	if (olha("nome") and atual().texto == "macro" and olha_seguinte("nome")) {
+		if (pos + 2 < tokens:size() and tokens[pos + 2].tipo == "(") { return declaracao_macro() }
+	}
 	if (aceita("var")) { return declaracao_var() }
 	if (aceita("function")) { return declaracao_funcao() }
 	return comando()

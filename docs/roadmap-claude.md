@@ -253,7 +253,25 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   a etapa 1 sai do fonte, a etapa 2 sai do compilador da etapa 1 carregado só
   do IR, e as duas escrevem o mesmo IR nos quatro arquivos (ponto fixo). Leva
   cerca de 2 s. Testes: `compilador/bootstrap.ltn` e `ir/require_ir.ltn`.
-- Próximo: AST como dado e macros (o resto da Fase 5), e a primeira
-  linguagem definida em Celeste (Fase 6). Na velocidade, o que ainda pesa é o
-  despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as
-  chamadas de função.
+- 31/12: AST como dado e macros higiênicas (Fase 5). `compilador/ast.ltn`
+  tem construtores para todos os nós, e `compilador/expansor.ltn` expande
+  `macro nome(...) { ... }` / `nome!(...)` entre o parser e o gerador: a macro
+  é compilada e rodada na hora de compilar, recebe árvores e devolve uma
+  árvore. Os nomes que a macro declara são renomeados (higiene), uma macro pode
+  usar outra, e erros na macro viram erros de compilação. O compilador agora
+  tem seis arquivos, e o bootstrap continua num ponto fixo. Teste:
+  `compilador/macros.ltn`.
+- 31/12: mais dois bugs de módulos, achados pelas macros (um módulo que
+  importa outro que importa outro, todos carregados por um quarto). (1)
+  `FindFunction` copia para a tabela do módulo as funções de toda tabela que
+  percorre, inclusive as de submódulos, e `ImportModule` depois apontava
+  essas funções para o módulo errado. Agora cada função só é apontada para o
+  próprio módulo. (2) Funções auxiliares de submódulos que declaram outras
+  funções (`DECLARE_FUNCTION`) continuavam com o índice de dado da VM antiga,
+  e declaravam a função errada. Também: duas cópias do mesmo arquivo
+  carregadas por VMs diferentes eram tratadas como o mesmo módulo; agora cada
+  uma tem seu índice.
+- Próximo: a primeira linguagem definida em Celeste (Fase 6): um leitor que
+  produz a árvore da Celeste e o gerador de IR que já existe. Na velocidade,
+  o que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
+  `CalculateEnvShift` e as chamadas de função.

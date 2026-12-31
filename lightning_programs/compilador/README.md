@@ -13,10 +13,38 @@ em C# (`ir.of(fonte)`), tirando as posições `@linha:coluna`. O teste
 `tests/compilador/igual_ao_csharp.ltn` confere isso em 58 programas: os testes,
 os benchmarks, os exemplos do playground e os quatro arquivos deste compilador.
 
+## Macros
+
+    macro unless(cond, corpo) {
+        return ast.se(ast.nao(cond), corpo, false)
+    }
+    unless!(x > 10, { write_line("pequeno") })
+
+Uma macro é uma função que roda na hora de compilar. Ela recebe os argumentos
+como árvores (cada um é uma expressão ou um bloco `{ ... }`) e devolve a árvore
+que vai no lugar da chamada `nome!(...)`, com o `!` colado no nome. No corpo,
+`ast` são os construtores de `ast.ltn` (`ast.numero`, `ast.nome`,
+`ast.chamada`, `ast.binario`, `ast.se`, `ast.enquanto`, `ast.bloco`,
+`ast.declara`, `ast.atribui`, `ast.funcao`, `ast.macro`...). Uma macro vale
+do ponto em que é declarada até o fim do arquivo, e o que ela devolve é
+expandido de novo, então uma macro pode usar outra (`ast.macro("unless",
+[...])`). `macro` não é palavra reservada: só abre uma declaração quando vem
+seguida de um nome e de `(`.
+
+Higiene: os nomes que a macro declara na árvore que devolve (`var`,
+parâmetros, funções) ganham um nome novo (`tmp__3`), então não escondem nem
+capturam as variáveis de quem chamou; os argumentos ficam como vieram. Os
+nomes livres (como `write_line`) continuam se referindo ao que existir onde a
+macro é usada. Exemplos em `tests/compilador/macros.ltn`.
+
+A árvore também é dado fora das macros: `compilador.arvore(fonte)` devolve a
+árvore, `compilador.expandir(arvore)` expande as macros e
+`compilador.gerar(arvore, modulo)` gera o IR de uma árvore montada à mão.
+
 ## Bootstrap
 
 `bootstrap.ltn` faz o compilador compilar a si mesmo. Na etapa 1, o compilador
-(rodando do fonte) compila os quatro arquivos para
+(rodando do fonte) compila os seis arquivos para
 `compilador/etapa1_*.ltna`, com os `require` entre eles trocados para esses
 arquivos. Na etapa 2, o compilador carregado só desse IR
 (`require("compilador/etapa1_compilador.ltna")`) compila o fonte de novo. As
@@ -30,8 +58,10 @@ também gera o mesmo IR que o C#. As duas etapas levam cerca de 2 segundos.
 |---|---|
 | `lexico.ltn` | texto → lista de tokens `[tipo, texto, valor, linha, coluna, quebra]` |
 | `sintaxe.ltn` | tokens → árvore (tabelas com `tipo`, `linha`, `coluna`) |
+| `expansor.ltn` | expande as macros (entre o parser e o gerador) |
 | `gerador.ltn` | árvore → IR, seguindo `lightning/Compiler/Compiler.cs` |
-| `compilador.ltn` | junta os três; `compilar`, `rodar` e `sem_posicoes` |
+| `ast.ltn` | construtores de nós, para macros e linguagens novas |
+| `compilador.ltn` | junta tudo; `compilar`, `rodar`, `arvore`, `expandir`, `gerar`, `sem_posicoes` |
 | `bootstrap.ltn` | o compilador compilando a si mesmo, em duas etapas |
 
 ## A árvore

@@ -10,15 +10,33 @@
 var lexico = require("compilador/lexico.ltn")
 var sintaxe = require("compilador/sintaxe.ltn")
 var gerador = require("compilador/gerador.ltn")
+var expansor = require("compilador/expansor.ltn")
 
 var compilador = [:]
 
-compilador.compilar = function(fonte, modulo) {
+// fonte -> Result com a árvore (ainda com as macros)
+compilador.arvore = function(fonte) {
 	var tokens = lexico.ler(fonte)
 	if (tokens:is_error()) { return tokens }
-	var arvore = sintaxe.ler(tokens:unwrap())
+	return sintaxe.ler(tokens:unwrap())
+}
+
+// árvore -> Result com a árvore sem macros
+compilador.expandir = function(arvore) {
+	return expansor.expandir(arvore)
+}
+
+// árvore sem macros -> Result com o IR
+compilador.gerar = function(arvore, modulo) {
+	return gerador.gerar(arvore, modulo)
+}
+
+compilador.compilar = function(fonte, modulo) {
+	var arvore = compilador.arvore(fonte)
 	if (arvore:is_error()) { return arvore }
-	return gerador.gerar(arvore:unwrap(), modulo)
+	var expandida = expansor.expandir(arvore:unwrap())
+	if (expandida:is_error()) { return expandida }
+	return gerador.gerar(expandida:unwrap(), modulo)
 }
 
 // compila e roda; devolve o que o programa devolver

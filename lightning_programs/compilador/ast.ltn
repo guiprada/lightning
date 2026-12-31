@@ -1,0 +1,268 @@
+// A árvore da Celeste como dado: construtores para os nós que o parser
+// (sintaxe.ltn) produz e o gerador (gerador.ltn) entende. Servem para macros e
+// para linguagens novas: quem monta a árvore com eles pode compilá-la com
+// compilador.gerar(arvore, modulo).
+//
+//   var ast = require("compilador/ast.ltn")
+//   var prog = [ast.retorna(ast.binario("+", ast.numero(1), ast.numero(2)))]
+//   ir.run(compilador.gerar(prog, "m"):unwrap())   // 3
+//
+// Os campos de cada nó estão no README.md desta pasta.
+
+var ast = [:]
+
+function no(tipo) {
+	return [tipo: tipo, linha: 0, coluna: 0]
+}
+
+function literal(classe, valor) {
+	var n = no("literal")
+	n.classe = classe
+	n.valor = valor
+	return n
+}
+
+// expressões usadas onde vai um comando viram comandos (o valor é descartado)
+var expressoes = ["literal", "binario", "logico", "unario", "grupo", "variavel", "chamada",
+	"atribuicao", "tabela", "lista", "funcao_expr"]
+
+function eh_expressao(n) {
+	if (type(n) != "Table") { return false }
+	var t = n.tipo
+	for (var i = 0; i < expressoes:size(); i++) {
+		if (expressoes[i] == t) { return true }
+	}
+	return false
+}
+
+function como_comando(n) {
+	if (eh_expressao(n)) {
+		var c = no("expr")
+		c.expr = n
+		return c
+	}
+	return n
+}
+
+function comandos(lista) {
+	var saida = []
+	for (var i = 0; i < lista:size(); i++) { saida:push(como_comando(lista[i])) }
+	return saida
+}
+
+function com_retorno(corpo) {
+	corpo = comandos(corpo)
+	if (corpo:size() == 0 or corpo[corpo:size() - 1].tipo != "return") {
+		var r = no("return")
+		r.expr = false
+		corpo:push(r)
+	}
+	return corpo
+}
+
+// ------------------------------------------------------------- expressões
+
+ast.numero = function(v) {
+	if (type(v) == "Float") { return literal("float", v) }
+	return literal("int", v)
+}
+ast.texto = function(s) { return literal("string", s) }
+ast.letra = function(c) { return literal("char", c) }
+ast.verdadeiro = function() { return literal("true", true) }
+ast.falso = function() { return literal("false", false) }
+
+// uma variável pelo nome, opcionalmente com campos: ast.nome("t", ["a", "b"]) é t.a.b
+ast.nome = function(nome, campos) {
+	var n = no("variavel")
+	n.nome = nome
+	n.anonima = false
+	n.indices = []
+	if (type(campos) == "Table") {
+		for (var i = 0; i < campos:size(); i++) {
+			n.indices:push([modo: "ponto", nome: campos[i], expr: false, linha: 0, coluna: 0])
+		}
+	}
+	return n
+}
+
+// t[k]
+ast.indice = function(nome, k) {
+	var n = ast.nome(nome, false)
+	n.indices:push([modo: "colchete", nome: "", expr: k, linha: 0, coluna: 0])
+	return n
+}
+
+function como_variavel(f) {
+	if (type(f) == "String") { return ast.nome(f, false) }
+	if (f.tipo == "variavel") { return f }
+	var v = no("variavel")
+	v.nome = ""
+	v.anonima = f
+	v.indices = []
+	return v
+}
+
+// f(a, b): f é um nome, uma variável (ast.nome) ou qualquer expressão
+ast.chamada = function(f, argumentos) {
+	var n = no("chamada")
+	n.variavel = como_variavel(f)
+	n.chamadas = [[argumentos: argumentos, indices: false]]
+	return n
+}
+
+// obj:metodo(a, b): obj é um nome ou uma expressão
+ast.metodo = function(obj, metodo, argumentos) {
+	var v = false
+	if (type(obj) == "String") {
+		v = ast.nome(obj, false)
+	} else {
+		v = no("variavel")
+		v.nome = ""
+		v.anonima = obj
+		v.indices = []
+	}
+	v.indices:push([modo: "metodo", nome: metodo, expr: false, linha: 0, coluna: 0])
+	var n = no("chamada")
+	n.variavel = v
+	n.chamadas = [[argumentos: argumentos, indices: false]]
+	return n
+}
+
+// op é "+", "-", "*", "/", "==", "!=", "<", "<=", ">", ">=" ou ".."
+ast.binario = function(op, esq, dir) {
+	var n = no("binario")
+	n.op = op
+	n.esq = esq
+	n.dir = dir
+	return n
+}
+
+// op é "and", "or" ou "xor"
+ast.logico = function(op, esq, dir) {
+	var n = no("logico")
+	n.op = op
+	n.esq = esq
+	n.dir = dir
+	return n
+}
+
+ast.nao = function(e) {
+	var n = no("unario")
+	n.op = "!"
+	n.dir = e
+	return n
+}
+
+ast.menos = function(e) {
+	var n = no("unario")
+	n.op = "-"
+	n.dir = e
+	return n
+}
+
+// alvo = valor; alvo é um nome ou uma variável (ast.nome, ast.indice)
+ast.atribui = function(alvo, valor) {
+	var n = no("atribuicao")
+	n.alvo = como_variavel(alvo)
+	n.valor = valor
+	n.modo = 0
+	return n
+}
+
+ast.lista = function(itens) {
+	var n = no("lista")
+	n.itens = itens
+	return n
+}
+
+// pares é uma lista de [chave, valor], as chaves já como nós (ast.texto("x"))
+ast.tabela = function(pares) {
+	var n = no("tabela")
+	n.pares = []
+	for (var i = 0; i < pares:size(); i++) {
+		n.pares:push([chave: pares[i][0], valor: pares[i][1]])
+	}
+	return n
+}
+
+// function(params) { corpo }; o corpo termina em return, como no parser
+ast.funcao = function(parametros, corpo) {
+	var n = no("funcao_expr")
+	n.parametros = parametros
+	n.corpo = com_retorno(corpo)
+	return n
+}
+
+// --------------------------------------------------------------- comandos
+
+// var nome = valor
+ast.declara = function(nome, valor) {
+	var n = no("var")
+	n.nome = nome
+	n.valor = valor
+	return n
+}
+
+ast.declara_funcao = function(nome, parametros, corpo) {
+	var n = no("funcao")
+	n.nome = nome
+	n.parametros = parametros
+	n.corpo = com_retorno(corpo)
+	return n
+}
+
+// uma expressão usada como comando (o valor é descartado)
+ast.faz = function(e) {
+	var n = no("expr")
+	n.expr = e
+	return n
+}
+
+ast.se = function(cond, entao, senao) {
+	var n = no("if")
+	n.cond = cond
+	n.entao = como_comando(entao)
+	n.senao = como_comando(senao)
+	return n
+}
+
+ast.enquanto = function(cond, corpo) {
+	var n = no("while")
+	n.cond = cond
+	n.corpo = como_comando(corpo)
+	return n
+}
+
+ast.bloco = function(lista_de_comandos) {
+	var n = no("bloco")
+	n.comandos = comandos(lista_de_comandos)
+	return n
+}
+
+ast.retorna = function(e) {
+	var n = no("return")
+	n.expr = e
+	return n
+}
+
+// --------------------------------------------------------------- utilidades
+
+// a chamada de outra macro, para uma macro devolver: ast.macro("unless", [c, corpo])
+ast.macro = function(nome, argumentos) {
+	var n = no("macro_chamada")
+	n.nome = nome
+	n.argumentos = argumentos
+	return n
+}
+
+// um nome que não colide com nenhum nome do programa
+var contador_de_nomes = 0
+ast.novo_nome = function(base) {
+	contador_de_nomes = contador_de_nomes + 1
+	return base .. "__" .. contador_de_nomes
+}
+
+// verdadeiro se n é um nó de expressão (e não um comando)
+ast.eh_expressao = eh_expressao
+
+return ast

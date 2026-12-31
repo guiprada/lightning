@@ -1,0 +1,248 @@
+// Macros do compilador da Celeste escrito em Celeste.
+//
+//   macro unless(cond, corpo) {
+//       return ast.se(ast.nao(cond), corpo, false)
+//   }
+//   unless!(x > 10, { write_line("pequeno") })
+//
+// Uma macro é uma função que roda durante a compilação: recebe os argumentos
+// como árvores (uma expressão, ou um bloco { ... }) e devolve uma árvore, que
+// toma o lugar da chamada. No corpo da macro, `ast` são os construtores de
+// compilador/ast.ltn. Uma macro vale do ponto em que é declarada até o fim do
+// arquivo, e o resultado é expandido de novo (uma macro pode usar outra).
+//
+// Higiene: nomes que a macro declara na árvore que devolve (var, parâmetros
+// de função, funções) ganham um nome novo, para não capturar nem esconder as
+// variáveis de quem chamou. Os argumentos vêm de quem chamou e ficam como estão.
+
+var expansor = [:]
+
+var gerador = require("compilador/gerador.ltn")
+var ast = require("compilador/ast.ltn")
+
+var macros = [:]
+var nomes_de_macros = []
+var erro = ""
+
+function falha(mensagem, n) {
+	if (erro == "") {
+		erro = "linha " .. n.linha .. ", coluna " .. n.coluna .. ": " .. mensagem
+	}
+	return ast.falso()
+}
+
+function vazio(x) {
+	return type(x) == "Boolean"
+}
+
+function eh_macro(nome) {
+	for (var i = 0; i < nomes_de_macros:size(); i++) {
+		if (nomes_de_macros[i] == nome) { return true }
+	}
+	return false
+}
+
+// Compila a macro como um módulo que devolve a função, e roda o módulo.
+function define(n) {
+	var modulo = [
+		ast.declara("ast", ast.chamada("require", [ast.texto("compilador/ast.ltn")])),
+		ast.retorna(ast.funcao(n.parametros, n.corpo))
+	]
+	var ir_da_macro = gerador.gerar(modulo, "macro_" .. n.nome)
+	if (ir_da_macro:is_error()) {
+		falha("na macro " .. n.nome .. ": " .. ir_da_macro:get_error(), n)
+		return false
+	}
+	// (numa lista, [x:metodo()] seria lido como a tabela [x: ...])
+	var texto = ir_da_macro:unwrap()
+	var feita = try(ir.run, [texto])
+	if (feita:is_error()) {
+		falha("na macro " .. n.nome .. ": " .. feita:get_error(), n)
+		return false
+	}
+	macros[n.nome] = feita:unwrap()
+	if (!eh_macro(n.nome)) { nomes_de_macros:push(n.nome) }
+	return true
+}
+
+// ------------------------------------------------------------- higiene
+
+// marca (ou desmarca) as árvores que vieram de quem chamou
+function marca(lista, valor) {
+	for (var i = 0; i < lista:size(); i++) {
+		if (type(lista[i]) == "Table") { lista[i].do_usuario = valor }
+	}
+}
+
+function do_usuario(n) {
+	if (type(n) != "Table") { return false }
+	var r = try(\(x) { return x.do_usuario }, [n])
+	if (r:is_error()) { return false }
+	return r:unwrap() == true
+}
+
+// visita os nós da árvore gerada pela macro, sem entrar no que veio do usuário
+var visita = false
+
+function visita_lista(lista, f) {
+	for (var i = 0; i < lista:size(); i++) { visita(lista[i], f) }
+}
+
+visita = function(n, f) {
+	if (type(n) != "Table" or do_usuario(n)) { return false }
+	f(n)
+	var t = n.tipo
+	if (t == "var") { visita(n.valor, f) }
+	else if (t == "funcao" or t == "funcao_expr") { visita_lista(n.corpo, f) }
+	else if (t == "if") { visita(n.cond, f) visita(n.entao, f) visita(n.senao, f) }
+	else if (t == "while") { visita(n.cond, f) visita(n.corpo, f) }
+	else if (t == "for") { visita(n.inicial, f) visita(n.cond, f) visita(n.final, f) visita(n.corpo, f) }
+	else if (t == "return" or t == "expr" or t == "grupo") { visita(n.expr, f) }
+	else if (t == "bloco") { visita_lista(n.comandos, f) }
+	else if (t == "binario" or t == "logico") { visita(n.esq, f) visita(n.dir, f) }
+	else if (t == "unario") { visita(n.dir, f) }
+	else if (t == "variavel") {
+		visita(n.anonima, f)
+		for (var i = 0; i < n.indices:size(); i++) { visita(n.indices[i].expr, f) }
+	}
+	else if (t == "chamada") {
+		visita(n.variavel, f)
+		for (var i = 0; i < n.chamadas:size(); i++) { visita_lista(n.chamadas[i].argumentos, f) }
+	}
+	else if (t == "atribuicao") { visita(n.alvo, f) visita(n.valor, f) }
+	else if (t == "tabela") {
+		for (var i = 0; i < n.pares:size(); i++) { visita(n.pares[i].chave, f) visita(n.pares[i].valor, f) }
+	}
+	else if (t == "lista") { visita_lista(n.itens, f) }
+	return true
+}
+
+function higiene(resultado) {
+	var novos = [:]
+	var declarados = []
+	visita(resultado, \(n) {
+		var t = n.tipo
+		if (t == "var" or t == "funcao") {
+			declarados:push(n.nome)
+		}
+		if (t == "funcao" or t == "funcao_expr") {
+			for (var i = 0; i < n.parametros:size(); i++) { declarados:push(n.parametros[i]) }
+		}
+	})
+	for (var i = 0; i < declarados:size(); i++) {
+		novos[declarados[i]] = ast.novo_nome(declarados[i])
+	}
+	var troca = \(nome) {
+		for (var i = 0; i < declarados:size(); i++) {
+			if (declarados[i] == nome) { return novos[nome] }
+		}
+		return nome
+	}
+	visita(resultado, \(n) {
+		var t = n.tipo
+		if (t == "var" or t == "funcao") { n.nome = troca(n.nome) }
+		if (t == "funcao" or t == "funcao_expr") {
+			for (var i = 0; i < n.parametros:size(); i++) { n.parametros[i] = troca(n.parametros[i]) }
+		}
+		if (t == "variavel") {
+			if (vazio(n.anonima)) { n.nome = troca(n.nome) }
+		}
+	})
+	return resultado
+}
+
+// ------------------------------------------------------------- expansão
+
+var expande = false
+var expande_lista = false
+
+function chama_macro(n) {
+	if (!eh_macro(n.nome)) {
+		return falha("macro " .. n.nome .. " não foi declarada antes deste ponto", n)
+	}
+	marca(n.argumentos, true)
+	var r = try(macros[n.nome], n.argumentos)
+	if (r:is_error()) {
+		marca(n.argumentos, false)
+		return falha("a macro " .. n.nome .. " falhou: " .. r:get_error(), n)
+	}
+	var resultado = higiene(r:unwrap())
+	marca(n.argumentos, false)
+	// uma macro pode usar outra
+	return expande(resultado)
+}
+
+function expande_filhos_lista(lista) {
+	for (var i = 0; i < lista:size(); i++) { lista[i] = expande(lista[i]) }
+}
+
+// devolve o nó com as chamadas de macro dentro dele já expandidas
+expande = function(n) {
+	if (erro != "" or type(n) != "Table") { return n }
+	var t = n.tipo
+	if (t == "macro_chamada") { return chama_macro(n) }
+	if (t == "var") { n.valor = expande(n.valor) }
+	else if (t == "funcao" or t == "funcao_expr" or t == "funcao_membro") { n.corpo = expande_lista(n.corpo) }
+	else if (t == "if") { n.cond = expande(n.cond) n.entao = expande(n.entao) n.senao = expande(n.senao) }
+	else if (t == "while") { n.cond = expande(n.cond) n.corpo = expande(n.corpo) }
+	else if (t == "for") {
+		n.inicial = expande(n.inicial)
+		n.cond = expande(n.cond)
+		n.final = expande(n.final)
+		n.corpo = expande(n.corpo)
+	}
+	else if (t == "return" or t == "grupo") { n.expr = expande(n.expr) }
+	else if (t == "expr") {
+		var e = expande(n.expr)
+		if (type(e) == "Table" and !ast.eh_expressao(e)) {
+			return e // a macro devolveu um comando
+		}
+		n.expr = e
+	}
+	else if (t == "bloco") { n.comandos = expande_lista(n.comandos) }
+	else if (t == "binario" or t == "logico") { n.esq = expande(n.esq) n.dir = expande(n.dir) }
+	else if (t == "unario") { n.dir = expande(n.dir) }
+	else if (t == "variavel") {
+		n.anonima = expande(n.anonima)
+		for (var i = 0; i < n.indices:size(); i++) { n.indices[i].expr = expande(n.indices[i].expr) }
+	}
+	else if (t == "chamada") {
+		n.variavel = expande(n.variavel)
+		for (var i = 0; i < n.chamadas:size(); i++) { expande_filhos_lista(n.chamadas[i].argumentos) }
+	}
+	else if (t == "atribuicao") { n.valor = expande(n.valor) }
+	else if (t == "tabela") {
+		for (var i = 0; i < n.pares:size(); i++) {
+			n.pares[i].chave = expande(n.pares[i].chave)
+			n.pares[i].valor = expande(n.pares[i].valor)
+		}
+	}
+	else if (t == "lista") { expande_filhos_lista(n.itens) }
+	return n
+}
+
+// uma lista de comandos: tira as declarações de macro (depois de defini-las)
+expande_lista = function(comandos) {
+	var saida = []
+	for (var i = 0; i < comandos:size(); i++) {
+		var c = comandos[i]
+		if (c.tipo == "macro_def") {
+			define(c)
+		} else {
+			saida:push(expande(c))
+		}
+	}
+	return saida
+}
+
+// devolve um Result com a árvore sem macros
+expansor.expandir = function(comandos) {
+	erro = ""
+	macros = [:]
+	nomes_de_macros = []
+	var saida = expande_lista(comandos)
+	if (erro != "") { return ResultError(erro) }
+	return ResultValue(saida)
+}
+
+return expansor
