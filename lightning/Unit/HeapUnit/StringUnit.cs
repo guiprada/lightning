@@ -203,6 +203,21 @@ namespace lightningUnit
                 return new Unit(System.Text.RegularExpressions.Regex.Unescape(input_string));
             }
             methodTable.Set("unescape", new IntrinsicUnit("string_unescape", Unescape, 1));
+
+            //////////////////////////////////////////////////////
+            // A new string in lower or upper case (accented letters too:
+            // "ÇÃO" -> "ção"), the same on every machine.
+            Unit ToLower(VM vm)
+            {
+                return new Unit(vm.GetString(0).ToLowerInvariant());
+            }
+            methodTable.Set("to_lower", new IntrinsicUnit("string_to_lower", ToLower, 1));
+
+            Unit ToUpper(VM vm)
+            {
+                return new Unit(vm.GetString(0).ToUpperInvariant());
+            }
+            methodTable.Set("to_upper", new IntrinsicUnit("string_to_upper", ToUpper, 1));
         }
     }
 }

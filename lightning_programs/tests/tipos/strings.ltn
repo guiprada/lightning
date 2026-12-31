@@ -70,4 +70,14 @@ var assert_not = assert_counter.assert_not
 	var fora_split = try(\{ var r = "abc":split(4) }, [])
 	assert(fora_split:get_error():contains("Out of bounds!"), true, "Failed split past the end.")
 }
+{
+	// to_lower / to_upper
+	assert("Celeste":slice(0, 3):to_lower(), "cel", "Failed to_lower on a slice.")
+	assert("ação":to_upper(), "AÇÃO", "Failed to_upper with accents.")
+	assert("ÇÃO":to_lower(), "ção", "Failed to_lower with accents.")
+	var original = "Abc"
+	var baixa = original:to_lower()
+	assert(original, "Abc", "to_lower changed the original.")
+	assert(baixa, "abc", "Failed to_lower.")
+}
 return assert_counter.get_error_counter()

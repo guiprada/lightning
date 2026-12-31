@@ -308,5 +308,10 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   2; IR antigo sem o número continua sendo lido, sem conferência. Testes em
   `erros/17` a `19`. Isso também abre caminho para o JIT passar os argumentos
   direto, sem a pilha da VM.
+- 31/12: o JIT passa os argumentos direto entre funções compiladas de 1 a 3
+  parâmetros, sem a pilha da VM. `fib` ficou 3 vezes mais rápido que o
+  interpretador (benchmark: 253 para 81 ms).
+- 31/12: strings ganharam `to_lower()` e `to_upper()` (pedido do Gui), com
+  acentos.
 - Próximo: closures no JIT, laços do corpo principal, IL direto e
   especialização de tipos (ver `docs/jit.md`).
