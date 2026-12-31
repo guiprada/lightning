@@ -117,6 +117,28 @@ cada) leva 1672 ms na VM e 85 ms com o wasm. Uma soma de 200 mil senos,
 cossenos, exponenciais e potências leva 3914 ms na VM e 577 ms com o wasm
 chamando o `Math` do .NET, com os mesmos dígitos.
 
+## O runtime compilado antes (AOT)
+
+No playground, a VM é .NET, e o .NET no navegador roda o seu código num
+interpretador. Com `LIGHTNING_AOT=1 python3 lightning_playground/build.py`
+(precisa de `dotnet workload install wasm-tools`), o .NET compila a VM para wasm
+antes, e tudo fica de 3 a 4 vezes mais rápido, também o que o backend não
+compila (textos, tabelas, closures). No runtime do playground no Node (31/12):
+
+| | interpretado | AOT |
+| --- | --- | --- |
+| Mandelbrot, só VM | 1672 ms | 453 ms |
+| Mandelbrot, com o backend wasm | 85 ms | 38 ms |
+| 200 mil senos, só VM | 3914 ms | 1075 ms |
+| laço de 100 mil passos (lição 25) | 253 ms | 59 ms |
+
+O preço é o download: 2,4 MB comprimidos sem AOT, 4,4 MB com.
+
+Textos e tabelas dentro do backend wasm ficaram para depois por um motivo
+medido: cada operação com eles teria que voltar ao .NET, e uma volta custa uns
+0,4 µs, quase o mesmo que a VM gasta para fazer a operação. O AOT acelera esse
+código inteiro de uma vez.
+
 ## Testes
 
 `python3 lightning_programs/wasm/check.py` compila cada `.ltn` de
@@ -142,5 +164,6 @@ seguintes dessa função também. Dividir por zero dá o mesmo erro da VM.
 ## Depois
 
 Textos e tabelas: o wasm chamaria a VM por imports para criar e ler valores
-com etiqueta, o que deixa entrar funções que montam strings ou percorrem
-listas.
+com etiqueta. Só compensa com tipos vistos durante a execução (o laço sabe que
+`t[i]` sempre deu inteiro e compila para isso, com uma guarda), como o JIT faz
+na VM.

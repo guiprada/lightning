@@ -90,8 +90,12 @@ def modules():
 def main():
     # stale fingerprinted files pile up in the publish folder; start clean
     shutil.rmtree(os.path.join(ROOT, 'lightning_wasm', 'bin', 'Release', 'net10.0', 'publish'), ignore_errors=True)
+    # LIGHTNING_AOT=1 compiles the .NET code (the VM) ahead of time to wasm,
+    # instead of running it on the runtime's interpreter: bigger download,
+    # faster programs (needs `dotnet workload install wasm-tools`)
+    extra = ['-p:RunAOTCompilation=true'] if os.environ.get('LIGHTNING_AOT') == '1' else []
     subprocess.run(['dotnet', 'publish', '--nologo', '-v', 'q', '-c', 'Release',
-                    os.path.join(ROOT, 'lightning_wasm', 'lightning_wasm.csproj')], check=True)
+                    os.path.join(ROOT, 'lightning_wasm', 'lightning_wasm.csproj')] + extra, check=True)
     framework = os.path.join(ROOT, 'lightning_wasm', 'bin', 'Release', 'net10.0', 'publish', 'wwwroot', '_framework')
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
