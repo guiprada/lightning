@@ -65,8 +65,8 @@ pilha e de recursão testados, e um fuzzer simples do scanner/parser.
 
 Base comum para o compilador onboard, para o JIT e para os backends.
 
-- Formato `.ltnc` documentado. Feito em 31/12 (ver Diário); `require` de
-  `.ltnc` ainda falta.
+- Formato `.ltnc` documentado, com `require` de `.ltnc`. Feito em 31/12 (ver
+  Diário).
 - Um IR textual, legível e estável, entre o AST e o bytecode. É ele que outras
   linguagens vão gerar.
 
@@ -204,7 +204,11 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   com mensagem e código de saída 1. `run_tests.sh --compilado` compila cada
   teste para `.ltnc` e roda o arquivo: 48/48 passam com a mesma saída da
   execução direta, mais 4 checagens do formato. O CI roda os dois modos.
-  Módulos carregados com `require` ainda são compilados do fonte.
-- Próximo: o IR textual da Fase 4, e `require` aceitar `.ltnc`. Na velocidade, o
+- 31/12: `require("mod.ltnc")` carrega um módulo compilado, com as globais do
+  módulo funcionando como no fonte. As funções levam o nome do módulo em que
+  foram compiladas e a relocação procura por esse nome, então um `.ltnc`
+  renomeado é recusado ("compiled as module X but required as Y") em vez de
+  quebrar na relocação. O modo `--compilado` testa os dois casos.
+- Próximo: o IR textual da Fase 4. Na velocidade, o
   que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
   `CalculateEnvShift` e as chamadas de função.

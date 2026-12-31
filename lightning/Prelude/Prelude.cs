@@ -137,6 +137,9 @@ namespace lightningPrelude
                         return new Unit(v);
                 }
 
+                if (ChunkFile.IsCompiledFile(path))
+                    return RunModule(LoadCompiledModule(path, name, p_vm.Prelude), name, p_vm);
+
                 string module_code;
                 using (var sr = new StreamReader(path))
                 {
@@ -171,19 +174,7 @@ namespace lightningPrelude
                         throw Exceptions.Detailed(Exceptions.compiler_error, "module " + name, chunker.Errors);
                     }
                     else
-                    {
-                        VM imported_vm = new VM(chunk);
-                        ResultUnit result = imported_vm.ProtectedRun();
-                        if (result.HasValue){
-                            MakeModule(result.Value, name, p_vm, imported_vm);
-                            return result.Value;
-                        }
-                        else
-                        {
-                            Logger.LogLine("Code execution was not OK :| on module: " + name, Defaults.Config.VMLogFile);
-                            throw Exceptions.code_execution_error;
-                        }
-                    }
+                        return RunModule(chunk, name, p_vm);
                 }
             }
             functions.Add(new IntrinsicUnit("require", Require, 1));
@@ -525,6 +516,40 @@ namespace lightningPrelude
                 module = p_module;
                 moduleIndex = p_moduleIndex;
             }
+        }
+
+        static Unit RunModule(Chunk chunk, string name, VM importing_vm)
+        {
+            VM imported_vm = new VM(chunk);
+            ResultUnit result = imported_vm.ProtectedRun();
+            if (result.HasValue)
+            {
+                MakeModule(result.Value, name, importing_vm, imported_vm);
+                return result.Value;
+            }
+            Logger.LogLine("Code execution was not OK :| on module: " + name, Defaults.Config.VMLogFile);
+            throw Exceptions.code_execution_error;
+        }
+
+        // A module compiled to .ltnc. Its functions carry the module name they
+        // were compiled under, and relocation matches on that name, so the file
+        // must be required by the same name (the path without its extension).
+        static Chunk LoadCompiledModule(string path, string name, Library prelude)
+        {
+            Chunk chunk;
+            try
+            {
+                chunk = ChunkFile.Load(path, prelude);
+            }
+            catch (InvalidDataException e)
+            {
+                Logger.LogLine("Could not load compiled module: " + name + ": " + e.Message, Defaults.Config.VMLogFile);
+                throw Exceptions.Detailed(Exceptions.io_error, "module " + name, new List<string> { e.Message });
+            }
+            if (chunk.ModuleName != name)
+                throw Exceptions.Detailed(Exceptions.io_error, "module " + name, new List<string> {
+                    "compiled as module " + chunk.ModuleName + " but required as " + name });
+            return chunk;
         }
 
         static ModuleUnit MakeModule(Unit this_value, string name, VM importing_vm, VM imported_vm)

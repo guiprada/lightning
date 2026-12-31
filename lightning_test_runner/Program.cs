@@ -260,6 +260,25 @@ namespace lightningTestRunner
             // The main body ends the file: 8 bytes per instruction, then 8 per
             // position. Point the first LOAD_DATA of main past the data.
             results.Add(ExpectBadAddress(interpreter, programs_dir, compiled_dir, timeout_seconds, bytes));
+
+            // require of a compiled module, with a module global its function changes
+            string module_source = Path.Combine(compiled_dir, "modulo.ltn");
+            string module_compiled = Path.Combine(compiled_dir, "modulo.ltnc");
+            File.WriteAllText(module_source,
+                "var contador = 10\nvar m = [:]\nm.soma = function(a) { contador = contador + a; return contador }\nreturn m\n");
+            Outcome mc = Run(interpreter, programs_dir, new TestCase { Path = module_source, Name = "modulo" }, timeout_seconds, new[] { "-c", module_source, "-o", module_compiled });
+            if (mc.ExitCode != 0)
+                results.Add(("require de módulo .ltnc", false, "o módulo não compilou: " + string.Join(" / ", Interesting(mc.Output))));
+            else
+            {
+                string main_source = "var m = require(\"" + module_compiled.Replace("\\", "/") + "\")\nvar a = m.soma(5)\nvar b = m.soma(1)\nreturn a + b - 31\n";
+                results.Add(ExpectSource(interpreter, programs_dir, compiled_dir, timeout_seconds, "require de módulo .ltnc", main_source, null));
+
+                string renamed = Path.Combine(compiled_dir, "outro_nome.ltnc");
+                File.Copy(module_compiled, renamed, true);
+                string renamed_source = "var m = require(\"" + renamed.Replace("\\", "/") + "\")\nreturn 0\n";
+                results.Add(ExpectSource(interpreter, programs_dir, compiled_dir, timeout_seconds, "módulo .ltnc com outro nome é recusado", renamed_source, "compiled as module"));
+            }
             return results;
         }
 
@@ -286,6 +305,20 @@ namespace lightningTestRunner
                 }
             }
             return (name, false, "não achei um LOAD_DATA no corpo principal do exemplo");
+        }
+
+        static (string, bool, string) ExpectSource(string interpreter, string programs_dir, string compiled_dir, int timeout_seconds, string name, string source, string expected)
+        {
+            string path = Path.Combine(compiled_dir, "principal.ltn");
+            File.WriteAllText(path, source);
+            Outcome o = Run(interpreter, programs_dir, new TestCase { Path = path, Name = name }, timeout_seconds);
+            if (expected == null)
+                return o.Passed ? (name, true, null) : (name, false, o.Reason + ": " + string.Join(" / ", Interesting(o.Output)));
+            if (o.ExitCode == 0)
+                return (name, false, "devia recusar com \"" + expected + "\", mas rodou");
+            if (!o.Output.Contains(expected))
+                return (name, false, "devia recusar com \"" + expected + "\": " + string.Join(" / ", Interesting(o.Output)));
+            return (name, true, null);
         }
 
         static (string, bool, string) Expect(string interpreter, string programs_dir, string compiled_dir, int timeout_seconds, string name, byte[] bytes, string expected)
