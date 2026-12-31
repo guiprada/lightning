@@ -76,11 +76,12 @@ namespace lightningVM
         static void Build(FunctionUnit p_function, int p_version)
         {
             Func<VM, Unit> compiled = null;
+            Delegate direct = null;
             string reason = null;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
-                compiled = Compile(p_function, out reason);
+                compiled = Compile(p_function, out reason, out direct);
             }
             catch (Exception e)
             {
@@ -101,6 +102,12 @@ namespace lightningVM
                     return;
                 }
                 Compiled++;
+                switch (direct)
+                {
+                    case Func<VM, Unit, Unit> d1: p_function.Direct1 = d1; break;
+                    case Func<VM, Unit, Unit, Unit> d2: p_function.Direct2 = d2; break;
+                    case Func<VM, Unit, Unit, Unit, Unit> d3: p_function.Direct3 = d3; break;
+                }
                 p_function.Jitted = compiled;
             }
         }
@@ -216,9 +223,17 @@ namespace lightningVM
             return Expression.Call(typeof(JitOps).GetMethod(p_name), p_args);
         }
 
-        public static Func<VM, Unit> Compile(FunctionUnit p_function, out string rejectReason)
+        // Arguments are passed straight to functions of up to this many
+        // parameters (FunctionUnit.Direct1..3), without the VM stack.
+        public const int MaxDirectArity = 3;
+
+        // Returns the entry the interpreter calls (arguments on the VM stack)
+        // and, for 1 to 3 parameters, p_direct, which takes them as .NET
+        // arguments.
+        public static Func<VM, Unit> Compile(FunctionUnit p_function, out string rejectReason, out Delegate p_direct)
         {
             rejectReason = null;
+            p_direct = null;
             List<Instruction> body = new List<Instruction>(p_function.Body);
             Scope[][] states = Analyse(body, ref rejectReason);
             if (states == null)
@@ -244,6 +259,20 @@ namespace lightningVM
             List<ParameterExpression> variables = new List<ParameterExpression>();
             List<Expression> code = new List<Expression>();
             List<ParameterExpression> pending = new List<ParameterExpression>();
+
+            // With a direct entry the arguments start as the pending stack,
+            // where the prologue's DECLARE_VARIABLEs take them (the first
+            // argument on top, as the caller leaves them on the VM stack).
+            int arity = p_function.Arity;
+            bool is_direct = arity >= 1 && arity <= MaxDirectArity;
+            List<ParameterExpression> arguments = new List<ParameterExpression>();
+            if (is_direct)
+            {
+                for (int i = 0; i < arity; i++)
+                    arguments.Add(Expression.Parameter(U, "a" + i));
+                for (int i = arity - 1; i >= 0; i--)
+                    pending.Add(arguments[i]);
+            }
 
             ParameterExpression Local(Scope[] p_state, int p_index, int p_shift)
             {
@@ -423,6 +452,18 @@ namespace lightningVM
                     case OpCode.EQUALS_IMMEDIATE: Immediate("EqI"); break;
                     case OpCode.NOT_EQUALS_IMMEDIATE: Immediate("NeI"); break;
                     case OpCode.CALL:
+                        if (ins.opA >= 1 && ins.opA <= MaxDirectArity && pending.Count >= ins.opA + 1)
+                        {
+                            // callable and arguments are all in .NET temporaries:
+                            // hand them over without the VM stack
+                            Expression callee = Pop();
+                            List<Expression> call_args = new List<Expression> { callee };
+                            for (int k = 0; k < ins.opA; k++)
+                                call_args.Add(Pop());
+                            Flush();
+                            Push(Call(vm, "JitCall" + ins.opA, call_args.ToArray()));
+                            break;
+                        }
                         Flush();
                         Push(Call(vm, "JitCall", Int(ins.opA)));
                         break;
@@ -445,7 +486,33 @@ namespace lightningVM
             }
             code.Add(Expression.Label(ret, Op("Void")));
             Expression block = Expression.Block(U, variables, code);
-            return Expression.Lambda<Func<VM, Unit>>(block, "jit_" + p_function.Name, new[] { vm }).Compile();
+            if (!is_direct)
+                return Expression.Lambda<Func<VM, Unit>>(block, "jit_" + p_function.Name, new[] { vm }).Compile();
+
+            List<ParameterExpression> direct_parameters = new List<ParameterExpression> { vm };
+            direct_parameters.AddRange(arguments);
+            List<Type> types = new List<Type> { typeof(VM) };
+            for (int i = 0; i < arity; i++) types.Add(U);
+            types.Add(U);
+            Type direct_type = Expression.GetFuncType(types.ToArray());
+            Delegate direct = Expression.Lambda(direct_type, block, "jit_" + p_function.Name, direct_parameters).Compile();
+            p_direct = direct;
+
+            // the stack entry pops the arguments (first argument on top) and
+            // calls the direct one
+            ParameterExpression svm = Expression.Parameter(typeof(VM), "vm");
+            List<ParameterExpression> popped_args = new List<ParameterExpression>();
+            List<Expression> wrapper = new List<Expression>();
+            for (int i = 0; i < arity; i++)
+            {
+                ParameterExpression a = Expression.Variable(U, "a" + i);
+                popped_args.Add(a);
+                wrapper.Add(Expression.Assign(a, Call(svm, "JitPop")));
+            }
+            List<Expression> invoke_args = new List<Expression> { svm };
+            invoke_args.AddRange(popped_args);
+            wrapper.Add(Expression.Invoke(Expression.Constant(direct, direct_type), invoke_args));
+            return Expression.Lambda<Func<VM, Unit>>(Expression.Block(U, popped_args, wrapper), "jit_stack_" + p_function.Name, new[] { svm }).Compile();
         }
     }
 

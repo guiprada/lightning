@@ -627,6 +627,53 @@ namespace lightningVM
             throw new Exception(message);
         }
 
+        // CALL of 1 to 3 arguments from compiled code, with the callable and
+        // the arguments in .NET values (p_a0 is the first argument): a
+        // compiled callee of that arity gets them directly; anything else goes
+        // through the VM stack as usual.
+        public Unit JitCall1(Unit p_callable, Unit p_a0)
+        {
+            if (p_callable.heapUnitValue is FunctionUnit f && f.Direct1 != null && jitDepth < Jit.MaxDepth)
+            {
+                jitDepth++;
+                Unit result = f.Direct1(this, p_a0);
+                jitDepth--;
+                return result;
+            }
+            stack.Push(p_a0);
+            stack.Push(p_callable);
+            return JitCall(1);
+        }
+        public Unit JitCall2(Unit p_callable, Unit p_a0, Unit p_a1)
+        {
+            if (p_callable.heapUnitValue is FunctionUnit f && f.Direct2 != null && jitDepth < Jit.MaxDepth)
+            {
+                jitDepth++;
+                Unit result = f.Direct2(this, p_a0, p_a1);
+                jitDepth--;
+                return result;
+            }
+            stack.Push(p_a1);
+            stack.Push(p_a0);
+            stack.Push(p_callable);
+            return JitCall(2);
+        }
+        public Unit JitCall3(Unit p_callable, Unit p_a0, Unit p_a1, Unit p_a2)
+        {
+            if (p_callable.heapUnitValue is FunctionUnit f && f.Direct3 != null && jitDepth < Jit.MaxDepth)
+            {
+                jitDepth++;
+                Unit result = f.Direct3(this, p_a0, p_a1, p_a2);
+                jitDepth--;
+                return result;
+            }
+            stack.Push(p_a2);
+            stack.Push(p_a1);
+            stack.Push(p_a0);
+            stack.Push(p_callable);
+            return JitCall(3);
+        }
+
         // Runs an interpreted function (its arguments on the stack) from
         // compiled code, until it returns to the frame that was on top.
         Unit RunNested(FunctionUnit p_function)

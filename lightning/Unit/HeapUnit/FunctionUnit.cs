@@ -16,6 +16,10 @@ namespace lightningUnit
         // JIT state (see lightningVM.Jit): the compiled body, how many calls
         // it has had while interpreted, and whether compiling it failed.
         public System.Func<lightningVM.VM, Unit> Jitted;
+        // the same code taking its arguments as .NET arguments (by arity)
+        public System.Func<lightningVM.VM, Unit, Unit> Direct1;
+        public System.Func<lightningVM.VM, Unit, Unit, Unit> Direct2;
+        public System.Func<lightningVM.VM, Unit, Unit, Unit, Unit> Direct3;
         public int JitCalls;
         public bool JitFailed;
         public int JitVersion;
@@ -28,6 +32,9 @@ namespace lightningUnit
             {
                 JitVersion++;
                 Jitted = null;
+                Direct1 = null;
+                Direct2 = null;
+                Direct3 = null;
                 JitCalls = 0;
                 JitFailed = false;
             }

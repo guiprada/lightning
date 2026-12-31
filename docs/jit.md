@@ -35,7 +35,26 @@ Variáveis de ambiente:
 | `LIGHTNING_JIT_SYNC=1` | compila na hora, na thread do programa (o CI usa) |
 | `LIGHTNING_JIT_STATS=1` | no fim, quantas funções foram compiladas, o tempo de compilação e o que ficou com o interpretador |
 
+Uma função de 1 a 3 parâmetros também ganha uma entrada direta
+(`FunctionUnit.Direct1` a `Direct3`): quando o código compilado chama outra
+função compilada com os argumentos já em temporárias .NET, eles passam como
+argumentos .NET, sem a pilha da VM (`VM.JitCall1` a `JitCall3`; o número de
+argumentos vem do `CALL n`).
+
 ## Medidas (31/12, 4 núcleos, mediana de 5)
+
+Com a entrada direta (segunda rodada, máquina mais carregada):
+
+| Programa | VM | JIT |
+| --- | --- | --- |
+| benchmark `fib` (fib 29) | 253 ms | 81 ms |
+| `fib(30)` | 362 ms | 112 ms |
+| outros benchmarks | sem diferença | (o laço está no corpo principal) |
+
+Para comparar, `fib(30)` em Go levou 5 ms, em C# 6 ms, em Node 28 ms e em
+Python 104 ms na mesma máquina.
+
+Primeira versão, sem a entrada direta:
 
 | Programa | VM | JIT |
 | --- | --- | --- |
