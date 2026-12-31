@@ -237,6 +237,9 @@ namespace interpreter
             else
                 Console.WriteLine("Program returned: (void)");
 
+            if (Environment.GetEnvironmentVariable("LIGHTNING_JIT_STATS") == "1")
+                Console.WriteLine(Jit.Stats());
+
             // Print modules
             Unit machine_modules = chunk.GetUnitFromTable("machine", "modules");
             Console.WriteLine(vm.ProtectedCallFunction(machine_modules, null));

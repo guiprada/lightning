@@ -1,4 +1,5 @@
 ﻿﻿using System;
+using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 
 using lightningTools;
@@ -369,6 +370,15 @@ namespace lightningVM
                     for (int i = p_args.Count - 1; i >= 0; i--)
                         stack.Push(p_args[i]);
 
+                FunctionUnit jit_func = (FunctionUnit)p_callable.heapUnitValue;
+                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (jit_func.Jitted != null || Jit.Warm(jit_func)))
+                {
+                    jitDepth++;
+                    Unit jit_result = jit_func.Jitted(this);
+                    jitDepth--;
+                    return jit_result;
+                }
+
                 instructions.PushRET((Operand)(main.Body.Count - 1));
                 FunctionUnit this_func = (FunctionUnit)p_callable.heapUnitValue;
                 instructions.PushFunction(this_func, Env, out instructionsCache);
@@ -436,7 +446,7 @@ namespace lightningVM
 
         // Same result as p_a.Equals(p_b), without boxing when both sides are
         // numbers or bools of the same type.
-        static bool FastEquals(Unit p_a, Unit p_b)
+        internal static bool FastEquals(Unit p_a, Unit p_b)
         {
             if (p_a.IsInteger && p_b.IsInteger) return p_a.integerValue == p_b.integerValue;
             if (p_a.IsFloat && p_b.IsFloat) return p_a.floatValue == p_b.floatValue;
@@ -500,8 +510,347 @@ namespace lightningVM
             return instructions.ExecutingFunction.ChunkPosition.GetPosition(IP);
         }
 
+        //////////////////////////////////////////////////// JIT support
+        // Compiled functions (Jit.cs) keep their locals in .NET variables and
+        // use the VM only for its stack, globals, data and calls.
+        int jitDepth = 0;
+        int nativeStop = -1;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Unit JitPop() { return stack.Pop(); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void JitPush(Unit p_value) { stack.Push(p_value); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Unit JitData(int p_index) { return data[p_index]; }
+        public Unit JitIntrinsic(int p_index) { return new Unit(Intrinsics[p_index]); }
+        public Unit JitImportedGlobal(Operand p_index, Operand p_module) { return modules[p_module].GetGlobal(p_index); }
+        public Unit JitImportedData(Operand p_index, Operand p_module) { return modules[p_module].GetData(p_index); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Unit JitGlobal(int p_index)
+        {
+            if (parallelVM == true)
+                lock (globals.LockAt(p_index))
+                    return globals.Get(p_index);
+            return globals.Get(p_index);
+        }
+        public Unit JitAssignGlobal(Operand p_address, Operand p_op, Unit p_value)
+        {
+            if (p_value.UnitType == UnitType.Void)
+                throw Exceptions.non_value_assign;
+            AssignGlobal(p_address, p_op, p_value);
+            return p_value;
+        }
+        public Unit JitAssignImportedGlobal(Operand p_index, Operand p_module, Operand p_op, Unit p_value)
+        {
+            if (Unit.IsEmpty(p_value))
+                throw Exceptions.non_value_assign;
+            modules[p_module].SetOpGlobal(p_value, p_op, p_index);
+            return p_value;
+        }
+        public void JitGet(int p_indexes) { ExecGet((Operand)p_indexes); }
+        public void JitSet(int p_indexes, int p_op) { ExecSet((Operand)p_indexes, (Operand)p_op); }
+        public void JitNewTable(int p_n) { ExecNewTable(p_n); }
+        public void JitNewList(int p_n) { ExecNewList(p_n); }
+        public void JitPushStash() { stack.PushStash(); }
+        public void JitPopStash() { stack.PopStash(); }
+
+        // CALL from compiled code: the callable is on the stack top, the
+        // arguments below it; returns the result.
+        public Unit JitCall()
+        {
+            Unit this_callable = stack.Pop();
+            UnitType this_type = this_callable.UnitType;
+            if (this_type == UnitType.Function)
+            {
+                FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
+                if (jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func)))
+                {
+                    jitDepth++;
+                    Unit result = this_func.Jitted(this);
+                    jitDepth--;
+                    return result;
+                }
+                return RunNested(this_func);
+            }
+            if (this_type == UnitType.Closure)
+            {
+                ClosureUnit this_closure = (ClosureUnit)this_callable.heapUnitValue;
+                upValues.PushEnv();
+                foreach (UpValueUnit u in this_closure.UpValues)
+                    upValues.Add(u);
+                return RunNested(this_closure.Function);
+            }
+            if (this_type == UnitType.Intrinsic)
+            {
+                IntrinsicUnit this_intrinsic = (IntrinsicUnit)this_callable.heapUnitValue;
+                Unit result;
+                if (parallelVM && this_intrinsic.LocksTarget && this_intrinsic.Arity > 0)
+                {
+                    HeapUnit target = stack.Peek(0).heapUnitValue;
+                    lock (target)
+                        result = this_intrinsic.Function(this);
+                }
+                else
+                    result = this_intrinsic.Function(this);
+                stack.top -= this_intrinsic.Arity;
+                return result;
+            }
+            if (this_type == UnitType.ExternalFunction)
+            {
+                ExternalFunctionUnit this_external_function = (ExternalFunctionUnit)this_callable.heapUnitValue;
+                object[] arguments = new object[this_external_function.Arity];
+                for (int i = this_external_function.Arity - 1; i >= 0; i--)
+                    arguments[i] = Unit.ToObject(stack.Pop());
+                return Unit.FromObject(this_external_function.Function.Invoke(null, arguments));
+            }
+            Error("Trying to call " + this_callable.UnitType);
+            return new Unit(UnitType.Void);
+        }
+
+        // Runs an interpreted function (its arguments on the stack) from
+        // compiled code, until it returns to the frame that was on top.
+        Unit RunNested(FunctionUnit p_function)
+        {
+            Operand saved_IP = IP;
+            List<Instruction> saved_cache = instructionsCache;
+            int saved_stop = nativeStop;
+            nativeStop = instructions.ExecutingInstructionsIndex;
+            instructions.PushRET(IP);
+            instructions.PushFunction(p_function, Env, out instructionsCache);
+            IP = 0;
+            ResultUnit result = Run();
+            nativeStop = saved_stop;
+            IP = saved_IP;
+            instructionsCache = saved_cache;
+            if (result.E != null)
+                Error("Function Execution was not OK!");
+            return result.Value;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void AssignGlobal(Operand address, Operand op, Unit new_value)
+        {
+                            if (parallelVM == true)
+                            {
+                                switch (op)
+                                {
+                                    case ASSIGN:
+                                        lock (globals.LockAt(address))
+                                            globals.Set(new_value, address);
+                                        break;
+                                    case ADDITION_ASSIGN:
+                                        lock (globals.LockAt(address))
+                                        {
+                                            Unit result = globals.Get(address) + new_value;
+                                            globals.Set(result, address);
+                                        }
+                                        break;
+                                    case SUBTRACTION_ASSIGN:
+                                        lock (globals.LockAt(address))
+                                        {
+                                            Unit result = globals.Get(address) - new_value;
+                                            globals.Set(result, address);
+                                        }
+                                        break;
+                                    case MULTIPLICATION_ASSIGN:
+                                        lock (globals.LockAt(address))
+                                        {
+                                            Unit result = globals.Get(address) * new_value;
+                                            globals.Set(result, address);
+                                        }
+                                        break;
+                                    case DIVISION_ASSIGN:
+                                        lock (globals.LockAt(address))
+                                        {
+                                            Unit result = globals.Get(address) / new_value;
+                                            globals.Set(result, address);
+                                        }
+                                        break;
+                                    default:
+                                        throw Exceptions.unknown_operator;
+                                }
+                            }
+                            else
+                            {
+                                Unit result;
+                                switch (op)
+                                {
+                                    case ASSIGN:
+                                        globals.Set(new_value, address);
+                                        break;
+                                    case ADDITION_ASSIGN:
+                                        result = globals.Get(address) + new_value;
+                                        globals.Set(result, address);
+                                        break;
+                                    case SUBTRACTION_ASSIGN:
+                                        result = globals.Get(address) - new_value;
+                                        globals.Set(result, address);
+                                        break;
+                                    case MULTIPLICATION_ASSIGN:
+                                        result = globals.Get(address) * new_value;
+                                        globals.Set(result, address);
+                                        break;
+                                    case DIVISION_ASSIGN:
+                                        result = globals.Get(address) / new_value;
+                                        globals.Set(result, address);
+                                        break;
+                                    default:
+                                        throw Exceptions.unknown_operator;
+                                }
+                            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void ExecGet(Operand p_indexes)
+        {
+                            Operand indexes_counter = p_indexes;
+
+                            // Stack: value, index_0 ... index_n-1 (top). Read them in
+                            // place instead of copying the indexes to a new array.
+                            Unit value = stack.Peek(indexes_counter);
+                            for (int i = indexes_counter - 1; i >= 0; i--)
+                            {
+                                Unit index = stack.Peek(i);
+                                if (parallelVM)
+                                {
+                                    // a parallel task may be writing to the same table
+                                    lock (value.heapUnitValue)
+                                        value = value.heapUnitValue.Get(index);
+                                }
+                                else
+                                    value = value.heapUnitValue.Get(index);
+                            }
+                            stack.top -= indexes_counter + 1;
+                            stack.Push(value);
+        }
+
+        void ExecSet(Operand p_indexes, Operand p_op)
+        {
+                            Operand indexes_counter = p_indexes;
+                            Operand op = p_op;
+
+                            // Stack: new_value, table, index_0 ... index_n-1 (top).
+                            // The new value stays on the stack as the expression result.
+                            Unit this_table = stack.Peek(indexes_counter);
+                            for (int i = indexes_counter - 1; i > 0; i--)
+                            {
+                                Unit step = stack.Peek(i);
+                                if (parallelVM)
+                                {
+                                    lock (this_table.heapUnitValue)
+                                        this_table = this_table.heapUnitValue.Get(step);
+                                }
+                                else
+                                    this_table = this_table.heapUnitValue.Get(step);
+                            }
+                            Unit index = stack.Peek(0);
+                            stack.top -= indexes_counter + 1;
+                            Unit new_value = stack.Peek();
+                            if (op == ASSIGN)
+                            {
+                                if (parallelVM)
+                                {
+                                    // plain assignment was the one write without a lock;
+                                    // List and Dictionary break under concurrent writes
+                                    lock (this_table.heapUnitValue)
+                                        this_table.heapUnitValue.Set(index, new_value);
+                                }
+                                else
+                                    this_table.heapUnitValue.Set(index, new_value);
+                            }
+                            else if (parallelVM == true)
+                            {
+                                Unit old_value;
+                                Unit result;
+                                switch (op)
+                                {
+                                    case ADDITION_ASSIGN:
+                                        lock (this_table.heapUnitValue)
+                                        {
+                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
+                                            result = old_value + new_value;
+                                            this_table.heapUnitValue.Set(index, result);
+                                        }
+                                        break;
+                                    case SUBTRACTION_ASSIGN:
+                                        lock (this_table.heapUnitValue)
+                                        {
+                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
+                                            result = old_value - new_value;
+                                            this_table.heapUnitValue.Set(index, result);
+                                        }
+                                        break;
+                                    case MULTIPLICATION_ASSIGN:
+                                        lock (this_table.heapUnitValue)
+                                        {
+                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
+                                            result = old_value * new_value;
+                                            this_table.heapUnitValue.Set(index, result);
+                                        }
+                                        break;
+                                    case DIVISION_ASSIGN:
+                                        lock (this_table.heapUnitValue)
+                                        {
+                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
+                                            result = old_value / new_value;
+                                            this_table.heapUnitValue.Set(index, result);
+                                        }
+                                        break;
+                                    default:
+                                        throw Exceptions.unknown_operator;
+
+                                }
+                            }
+                            else
+                            {
+                                Unit old_value = this_table.heapUnitValue.Get(index);
+                                Unit result;
+                                switch (op)
+                                {
+                                    case ADDITION_ASSIGN:
+                                        result = old_value + new_value;
+                                        break;
+                                    case SUBTRACTION_ASSIGN:
+                                        result = old_value - new_value;
+                                        break;
+                                    case MULTIPLICATION_ASSIGN:
+                                        result = old_value * new_value;
+                                        break;
+                                    case DIVISION_ASSIGN:
+                                        result = old_value / new_value;
+                                        break;
+                                    default:
+                                        throw Exceptions.unknown_operator;
+
+                                }
+                                this_table.heapUnitValue.Set(index, result);
+                            }
+        }
+
+        void ExecNewTable(int n_table)
+        {
+            TableUnit new_table = new TableUnit();
+            for (int i = 0; i < n_table; i++)
+            {
+                Unit val = stack.Pop();
+                Unit key = stack.Pop();
+                new_table.Set(key, val);
+            }
+            stack.Push(new Unit(new_table));
+        }
+
+        void ExecNewList(int n_table)
+        {
+            List<Unit> elements = new List<Unit>(n_table);
+            for (int i = 0; i < n_table; i++)
+                elements.Add(stack.Pop());
+            stack.Push(new Unit(new TableUnit(elements, null)));
+        }
+
         public ResultUnit ProtectedRun()
         {
+            jitDepth = 0;
+            nativeStop = -1;
             try
             {
                 return Run();
@@ -704,81 +1053,10 @@ namespace lightningVM
                     case OpCode.ASSIGN_GLOBAL:
                         {
                             IP++;
-                            Operand address = instruction.opA;
-                            Operand op = instruction.opB;
                             Unit new_value = stack.Peek();
-
                             if (new_value.UnitType == UnitType.Void)
                                 throw Exceptions.non_value_assign;
-
-                            if (parallelVM == true)
-                            {
-                                switch (op)
-                                {
-                                    case ASSIGN:
-                                        lock (globals.LockAt(address))
-                                            globals.Set(new_value, address);
-                                        break;
-                                    case ADDITION_ASSIGN:
-                                        lock (globals.LockAt(address))
-                                        {
-                                            Unit result = globals.Get(address) + new_value;
-                                            globals.Set(result, address);
-                                        }
-                                        break;
-                                    case SUBTRACTION_ASSIGN:
-                                        lock (globals.LockAt(address))
-                                        {
-                                            Unit result = globals.Get(address) - new_value;
-                                            globals.Set(result, address);
-                                        }
-                                        break;
-                                    case MULTIPLICATION_ASSIGN:
-                                        lock (globals.LockAt(address))
-                                        {
-                                            Unit result = globals.Get(address) * new_value;
-                                            globals.Set(result, address);
-                                        }
-                                        break;
-                                    case DIVISION_ASSIGN:
-                                        lock (globals.LockAt(address))
-                                        {
-                                            Unit result = globals.Get(address) / new_value;
-                                            globals.Set(result, address);
-                                        }
-                                        break;
-                                    default:
-                                        throw Exceptions.unknown_operator;
-                                }
-                            }
-                            else
-                            {
-                                Unit result;
-                                switch (op)
-                                {
-                                    case ASSIGN:
-                                        globals.Set(new_value, address);
-                                        break;
-                                    case ADDITION_ASSIGN:
-                                        result = globals.Get(address) + new_value;
-                                        globals.Set(result, address);
-                                        break;
-                                    case SUBTRACTION_ASSIGN:
-                                        result = globals.Get(address) - new_value;
-                                        globals.Set(result, address);
-                                        break;
-                                    case MULTIPLICATION_ASSIGN:
-                                        result = globals.Get(address) * new_value;
-                                        globals.Set(result, address);
-                                        break;
-                                    case DIVISION_ASSIGN:
-                                        result = globals.Get(address) / new_value;
-                                        globals.Set(result, address);
-                                        break;
-                                    default:
-                                        throw Exceptions.unknown_operator;
-                                }
-                            }
+                            AssignGlobal(instruction.opA, instruction.opB, new_value);
                             break;
                         }
                     case OpCode.ASSIGN_IMPORTED_GLOBAL:
@@ -847,134 +1125,14 @@ namespace lightningVM
                         }
                         break;
                     case OpCode.GET:
-                        {
-                            IP++;
-                            Operand indexes_counter = instruction.opA;
-
-                            // Stack: value, index_0 ... index_n-1 (top). Read them in
-                            // place instead of copying the indexes to a new array.
-                            Unit value = stack.Peek(indexes_counter);
-                            for (int i = indexes_counter - 1; i >= 0; i--)
-                            {
-                                Unit index = stack.Peek(i);
-                                if (parallelVM)
-                                {
-                                    // a parallel task may be writing to the same table
-                                    lock (value.heapUnitValue)
-                                        value = value.heapUnitValue.Get(index);
-                                }
-                                else
-                                    value = value.heapUnitValue.Get(index);
-                            }
-                            stack.top -= indexes_counter + 1;
-                            stack.Push(value);
-                            break;
-                        }
+                        IP++;
+                        ExecGet(instruction.opA);
+                        break;
 
                     case OpCode.SET:
-                        {
-                            IP++;
-                            Operand indexes_counter = instruction.opA;
-                            Operand op = instruction.opB;
-
-                            // Stack: new_value, table, index_0 ... index_n-1 (top).
-                            // The new value stays on the stack as the expression result.
-                            Unit this_table = stack.Peek(indexes_counter);
-                            for (int i = indexes_counter - 1; i > 0; i--)
-                            {
-                                Unit step = stack.Peek(i);
-                                if (parallelVM)
-                                {
-                                    lock (this_table.heapUnitValue)
-                                        this_table = this_table.heapUnitValue.Get(step);
-                                }
-                                else
-                                    this_table = this_table.heapUnitValue.Get(step);
-                            }
-                            Unit index = stack.Peek(0);
-                            stack.top -= indexes_counter + 1;
-                            Unit new_value = stack.Peek();
-                            if (op == ASSIGN)
-                            {
-                                if (parallelVM)
-                                {
-                                    // plain assignment was the one write without a lock;
-                                    // List and Dictionary break under concurrent writes
-                                    lock (this_table.heapUnitValue)
-                                        this_table.heapUnitValue.Set(index, new_value);
-                                }
-                                else
-                                    this_table.heapUnitValue.Set(index, new_value);
-                            }
-                            else if (parallelVM == true)
-                            {
-                                Unit old_value;
-                                Unit result;
-                                switch (op)
-                                {
-                                    case ADDITION_ASSIGN:
-                                        lock (this_table.heapUnitValue)
-                                        {
-                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
-                                            result = old_value + new_value;
-                                            this_table.heapUnitValue.Set(index, result);
-                                        }
-                                        break;
-                                    case SUBTRACTION_ASSIGN:
-                                        lock (this_table.heapUnitValue)
-                                        {
-                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
-                                            result = old_value - new_value;
-                                            this_table.heapUnitValue.Set(index, result);
-                                        }
-                                        break;
-                                    case MULTIPLICATION_ASSIGN:
-                                        lock (this_table.heapUnitValue)
-                                        {
-                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
-                                            result = old_value * new_value;
-                                            this_table.heapUnitValue.Set(index, result);
-                                        }
-                                        break;
-                                    case DIVISION_ASSIGN:
-                                        lock (this_table.heapUnitValue)
-                                        {
-                                            old_value = ((TableUnit)this_table.heapUnitValue).Get(index);
-                                            result = old_value / new_value;
-                                            this_table.heapUnitValue.Set(index, result);
-                                        }
-                                        break;
-                                    default:
-                                        throw Exceptions.unknown_operator;
-
-                                }
-                            }
-                            else
-                            {
-                                Unit old_value = this_table.heapUnitValue.Get(index);
-                                Unit result;
-                                switch (op)
-                                {
-                                    case ADDITION_ASSIGN:
-                                        result = old_value + new_value;
-                                        break;
-                                    case SUBTRACTION_ASSIGN:
-                                        result = old_value - new_value;
-                                        break;
-                                    case MULTIPLICATION_ASSIGN:
-                                        result = old_value * new_value;
-                                        break;
-                                    case DIVISION_ASSIGN:
-                                        result = old_value / new_value;
-                                        break;
-                                    default:
-                                        throw Exceptions.unknown_operator;
-
-                                }
-                                this_table.heapUnitValue.Set(index, result);
-                            }
-                            break;
-                        }
+                        IP++;
+                        ExecSet(instruction.opA, instruction.opB);
+                        break;
                     case OpCode.JUMP:
                         IP += instruction.opA;
                         break;
@@ -1248,42 +1406,23 @@ namespace lightningVM
                         upValues.PopEnv();
                         EnvSet(instructions.TargetEnv);
                         IP = instructions.PopFunction(out instructionsCache);
-
+                        if (instructions.ExecutingInstructionsIndex == nativeStop)
+                            return new ResultUnit(stack.Pop());
                         break;
                     case OpCode.CLOSE_FUNCTION:
                         EnvSet(instructions.TargetEnv);
                         IP = instructions.PopFunction(out instructionsCache);
-
+                        if (instructions.ExecutingInstructionsIndex == nativeStop)
+                            return new ResultUnit(stack.Pop());
                         break;
                     case OpCode.NEW_TABLE:
-                        {
-                            IP++;
-
-                            TableUnit new_table = new TableUnit();
-
-                            int n_table = instruction.opA;
-                            for (int i = 0; i < n_table; i++)
-                            {
-                                Unit val = stack.Pop();
-                                Unit key = stack.Pop();
-                                new_table.Set(key, val);
-                            }
-
-                            stack.Push(new Unit(new_table));
-                            break;
-                        }
+                        IP++;
+                        ExecNewTable(instruction.opA);
+                        break;
                     case OpCode.NEW_LIST:
-                        {
-                            IP++;
-
-                            int n_table = instruction.opA;
-                            List<Unit> elements = new List<Unit>(n_table);
-                            for (int i = 0; i < n_table; i++)
-                                elements.Add(stack.Pop());
-
-                            stack.Push(new Unit(new TableUnit(elements, null)));
-                            break;
-                        }
+                        IP++;
+                        ExecNewList(instruction.opA);
+                        break;
                     case OpCode.CALL:
                         {
                             IP++;
@@ -1294,6 +1433,15 @@ namespace lightningVM
                             if (this_type == UnitType.Function)
                             {
                                 FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
+
+                                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func)))
+                                {
+                                    jitDepth++;
+                                    Unit jit_result = this_func.Jitted(this);
+                                    jitDepth--;
+                                    stack.Push(jit_result);
+                                    break;
+                                }
 
                                 instructions.PushRET(IP);
                                 instructions.PushFunction(this_func, Env, out instructionsCache);

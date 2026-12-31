@@ -1,0 +1,588 @@
+using System;
+using System.Collections.Generic;
+using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
+
+using lightningChunk;
+using lightningUnit;
+using lightningExceptions;
+
+namespace lightningVM
+{
+    // A baseline JIT: turns the IR of a function into a .NET delegate
+    // (System.Linq.Expressions, compiled by the .NET JIT to machine code).
+    //
+    // The compiled function keeps its variables in .NET locals instead of the
+    // VM's variable envs, and keeps the operand stack in .NET temporaries
+    // inside a straight run of code; it spills to the VM stack before a call,
+    // a jump or an instruction that works on the stack itself (GET, SET,
+    // NEW_TABLE...), so a callee finds its arguments where the interpreter
+    // puts them. Every operation does what the interpreter does (JitOps
+    // mirrors VM.Run), so a compiled function behaves like the interpreted
+    // one; only error positions are lost.
+    //
+    // Functions that create closures (DECLARE_FUNCTION), that are closures
+    // (upvalues) or that read variables outside their own envs are left to
+    // the interpreter. A function is compiled after Threshold interpreted
+    // calls; compiled code runs at most MaxDepth calls deep on the .NET stack,
+    // deeper calls go back to the interpreter, whose call stack is its own.
+    public static class Jit
+    {
+        public static bool Enabled = Environment.GetEnvironmentVariable("LIGHTNING_JIT") == "1";
+        public static int Threshold = 2;
+        public const int MaxDepth = 200;
+
+        // How many functions were compiled and how many were left to the
+        // interpreter, with the first instruction that stopped each one.
+        public static int Compiled;
+        public static double CompileMs;
+        public static readonly Dictionary<string, int> Rejected = new Dictionary<string, int>();
+
+        public static string Stats()
+        {
+            lock (Rejected)
+            {
+                List<string> parts = new List<string>();
+                foreach (KeyValuePair<string, int> r in Rejected)
+                    parts.Add(r.Key + " " + r.Value);
+                return "jit: " + Compiled + " compiled in " + CompileMs.ToString("0") + " ms, left to the interpreter: " + (parts.Count == 0 ? "none" : string.Join(", ", parts));
+            }
+        }
+
+        // When false (tests), a hot function is compiled on the spot; when
+        // true it is compiled on a thread-pool thread while the interpreter
+        // keeps running it, which hides the compile time (the first compile
+        // also loads the expression compiler, tens of milliseconds).
+        public static bool Background = Environment.GetEnvironmentVariable("LIGHTNING_JIT_SYNC") != "1";
+
+        // Counts a call; compiles the function when it gets hot. True when
+        // p_function.Jitted is ready.
+        public static bool Warm(FunctionUnit p_function)
+        {
+            if (p_function.JitFailed)
+                return false;
+            if (++p_function.JitCalls != Threshold)
+                return p_function.Jitted != null;
+            int version = p_function.JitVersion;
+            if (Background)
+            {
+                System.Threading.ThreadPool.UnsafeQueueUserWorkItem(_ => Build(p_function, version), null);
+                return false;
+            }
+            Build(p_function, version);
+            return p_function.Jitted != null;
+        }
+
+        static void Build(FunctionUnit p_function, int p_version)
+        {
+            Func<VM, Unit> compiled = null;
+            string reason = null;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                compiled = Compile(p_function, out reason);
+            }
+            catch (Exception e)
+            {
+                compiled = null;
+                reason = "error: " + e.GetType().Name;
+            }
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            lock (Rejected)
+            {
+                CompileMs += ms;
+                if (p_function.JitVersion != p_version)
+                    return; // the body changed while it was being compiled
+                if (compiled == null)
+                {
+                    p_function.JitFailed = true;
+                    string key = reason ?? "error";
+                    Rejected[key] = Rejected.TryGetValue(key, out int c) ? c + 1 : 1;
+                    return;
+                }
+                Compiled++;
+                p_function.Jitted = compiled;
+            }
+        }
+
+        struct Scope
+        {
+            public int id;     // pc of the OPEN_ENV
+            public int count;  // variables declared so far
+        }
+
+        // The open envs at each instruction, found by walking the control
+        // flow; null when the function uses something not supported.
+        static Scope[][] Analyse(List<Instruction> p_body, ref string rejectReason)
+        {
+            int n = p_body.Count;
+            Scope[][] states = new Scope[n][];
+            Stack<int> work = new Stack<int>();
+            states[0] = new Scope[0];
+            work.Push(0);
+            while (work.Count > 0)
+            {
+                int pc = work.Pop();
+                Scope[] state = states[pc];
+                Instruction ins = p_body[pc];
+                Scope[] next = state;
+                List<int> successors = new List<int>(2);
+                switch (ins.opCode)
+                {
+                    case OpCode.OPEN_ENV:
+                        next = new Scope[state.Length + 1];
+                        Array.Copy(state, next, state.Length);
+                        next[state.Length] = new Scope { id = pc, count = 0 };
+                        successors.Add(pc + 1);
+                        break;
+                    case OpCode.CLOSE_ENV:
+                        if (state.Length == 0) return null;
+                        next = new Scope[state.Length - 1];
+                        Array.Copy(state, next, next.Length);
+                        successors.Add(pc + 1);
+                        break;
+                    case OpCode.DECLARE_VARIABLE:
+                        if (state.Length == 0) return null;
+                        next = (Scope[])state.Clone();
+                        next[next.Length - 1].count++;
+                        successors.Add(pc + 1);
+                        break;
+                    case OpCode.LOAD_VARIABLE:
+                    case OpCode.ASSIGN_VARIABLE:
+                        {
+                            int env = state.Length - 1 - ins.opB;
+                            if (env < 0 || ins.opA >= state[env].count) { rejectReason = "outer variable"; return null; }
+                            successors.Add(pc + 1);
+                            break;
+                        }
+                    case OpCode.JUMP:
+                        successors.Add(pc + ins.opA);
+                        break;
+                    case OpCode.JUMP_BACK:
+                        successors.Add(pc - ins.opA);
+                        break;
+                    case OpCode.JUMP_IF_NOT_TRUE:
+                        successors.Add(pc + ins.opA);
+                        successors.Add(pc + 1);
+                        break;
+                    case OpCode.RETURN:
+                    case OpCode.CLOSE_FUNCTION:
+                        break;
+                    case OpCode.DECLARE_FUNCTION:
+                    case OpCode.DECLARE_GLOBAL:
+                    case OpCode.CLOSE_CLOSURE:
+                    case OpCode.LOAD_UPVALUE:
+                    case OpCode.ASSIGN_UPVALUE:
+                    case OpCode.EXIT:
+                        rejectReason = ins.opCode.ToString();
+                        return null;
+                    default:
+                        successors.Add(pc + 1);
+                        break;
+                }
+                foreach (int s in successors)
+                {
+                    if (s < 0 || s >= n) return null;
+                    if (states[s] == null)
+                    {
+                        states[s] = next;
+                        work.Push(s);
+                    }
+                    else if (!Same(states[s], next))
+                    {
+                        rejectReason = "env shape";
+                        return null;
+                    }
+                }
+            }
+            return states;
+        }
+
+        static bool Same(Scope[] a, Scope[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i].id != b[i].id || a[i].count != b[i].count) return false;
+            return true;
+        }
+
+        static readonly Type U = typeof(Unit);
+        static Expression Call(Expression p_vm, string p_name, params Expression[] p_args)
+        {
+            return Expression.Call(p_vm, typeof(VM).GetMethod(p_name), p_args);
+        }
+        static Expression Op(string p_name, params Expression[] p_args)
+        {
+            return Expression.Call(typeof(JitOps).GetMethod(p_name), p_args);
+        }
+
+        public static Func<VM, Unit> Compile(FunctionUnit p_function, out string rejectReason)
+        {
+            rejectReason = null;
+            List<Instruction> body = new List<Instruction>(p_function.Body);
+            Scope[][] states = Analyse(body, ref rejectReason);
+            if (states == null)
+                return null;
+
+            int n = body.Count;
+            bool[] target = new bool[n];
+            for (int pc = 0; pc < n; pc++)
+            {
+                Instruction ins = body[pc];
+                if (states[pc] == null) continue;
+                if (ins.opCode == OpCode.JUMP || ins.opCode == OpCode.JUMP_IF_NOT_TRUE) target[pc + ins.opA] = true;
+                if (ins.opCode == OpCode.JUMP_BACK) target[pc - ins.opA] = true;
+            }
+
+            ParameterExpression vm = Expression.Parameter(typeof(VM), "vm");
+            LabelTarget ret = Expression.Label(U, "ret");
+            LabelTarget[] labels = new LabelTarget[n];
+            for (int pc = 0; pc < n; pc++)
+                if (target[pc]) labels[pc] = Expression.Label("L" + pc);
+
+            Dictionary<long, ParameterExpression> locals = new Dictionary<long, ParameterExpression>();
+            List<ParameterExpression> variables = new List<ParameterExpression>();
+            List<Expression> code = new List<Expression>();
+            List<ParameterExpression> pending = new List<ParameterExpression>();
+
+            ParameterExpression Local(Scope[] p_state, int p_index, int p_shift)
+            {
+                int id = p_state[p_state.Length - 1 - p_shift].id;
+                long key = ((long)id << 16) | (uint)p_index;
+                if (!locals.TryGetValue(key, out ParameterExpression local))
+                {
+                    local = Expression.Variable(U, "v" + id + "_" + p_index);
+                    locals[key] = local;
+                    variables.Add(local);
+                }
+                return local;
+            }
+            // One temporary per depth of the pending stack, and a few for
+            // values popped from the VM stack inside one instruction, so the
+            // compiled frame stays small.
+            List<ParameterExpression> slots = new List<ParameterExpression>();
+            List<ParameterExpression> popped = new List<ParameterExpression>();
+            int popIndex = 0;
+            ParameterExpression Temp(List<ParameterExpression> p_pool, int p_index, string p_name)
+            {
+                while (p_pool.Count <= p_index)
+                {
+                    ParameterExpression t = Expression.Variable(U, p_name + p_pool.Count);
+                    p_pool.Add(t);
+                    variables.Add(t);
+                }
+                return p_pool[p_index];
+            }
+            void Push(Expression p_value)
+            {
+                ParameterExpression t = Temp(slots, pending.Count, "s");
+                code.Add(Expression.Assign(t, p_value));
+                pending.Add(t);
+            }
+            Expression Pop()
+            {
+                if (pending.Count > 0)
+                {
+                    ParameterExpression t = pending[pending.Count - 1];
+                    pending.RemoveAt(pending.Count - 1);
+                    return t;
+                }
+                ParameterExpression p = Temp(popped, popIndex++, "p");
+                code.Add(Expression.Assign(p, Call(vm, "JitPop")));
+                return p;
+            }
+            void Flush()
+            {
+                foreach (ParameterExpression t in pending)
+                    code.Add(Call(vm, "JitPush", t));
+                pending.Clear();
+            }
+            Expression Int(int p_value) { return Expression.Constant(p_value); }
+            Expression Long(long p_value) { return Expression.Constant(p_value); }
+
+            for (int pc = 0; pc < n; pc++)
+            {
+                if (target[pc])
+                {
+                    Flush();
+                    code.Add(Expression.Label(labels[pc]));
+                }
+                Scope[] state = states[pc];
+                if (state == null)
+                    continue; // unreachable
+                Instruction ins = body[pc];
+                popIndex = 0;
+                switch (ins.opCode)
+                {
+                    case OpCode.POP:
+                        if (pending.Count > 0) pending.RemoveAt(pending.Count - 1);
+                        else code.Add(Call(vm, "JitPop"));
+                        break;
+                    case OpCode.DUP:
+                        {
+                            Expression v = Pop();
+                            Push(v);
+                            Push(v);
+                            break;
+                        }
+                    case OpCode.LOAD_DATA: Push(Call(vm, "JitData", Int(ins.opA))); break;
+                    case OpCode.LOAD_VARIABLE: Push(Local(state, ins.opA, ins.opB)); break;
+                    case OpCode.LOAD_GLOBAL: Push(Call(vm, "JitGlobal", Int(ins.opA))); break;
+                    case OpCode.LOAD_IMPORTED_GLOBAL: Push(Call(vm, "JitImportedGlobal", Expression.Constant(ins.opA), Expression.Constant(ins.opB))); break;
+                    case OpCode.LOAD_IMPORTED_DATA: Push(Call(vm, "JitImportedData", Expression.Constant(ins.opA), Expression.Constant(ins.opB))); break;
+                    case OpCode.LOAD_INTRINSIC: Push(Call(vm, "JitIntrinsic", Int(ins.opA))); break;
+                    case OpCode.LOAD_VOID: Push(Op("Void")); break;
+                    case OpCode.LOAD_TRUE: Push(Op("Bool", Expression.Constant(true))); break;
+                    case OpCode.LOAD_FALSE: Push(Op("Bool", Expression.Constant(false))); break;
+                    case OpCode.DECLARE_VARIABLE:
+                        {
+                            Expression v = Pop();
+                            Scope[] after = states[pc + 1];
+                            ParameterExpression local = Local(after, after[after.Length - 1].count - 1, 0);
+                            code.Add(Expression.Assign(local, Op("CheckValue", v)));
+                            break;
+                        }
+                    case OpCode.ASSIGN_VARIABLE:
+                        {
+                            Expression v = Op("CheckValue", Pop());
+                            ParameterExpression local = Local(state, ins.opA, ins.opB);
+                            switch (ins.opC)
+                            {
+                                case VM.ASSIGN: code.Add(Expression.Assign(local, v)); break;
+                                case VM.ADDITION_ASSIGN: code.Add(Expression.Assign(local, Op("OpAdd", local, v))); break;
+                                case VM.SUBTRACTION_ASSIGN: code.Add(Expression.Assign(local, Op("OpSub", local, v))); break;
+                                case VM.MULTIPLICATION_ASSIGN: code.Add(Expression.Assign(local, Op("OpMul", local, v))); break;
+                                case VM.DIVISION_ASSIGN: code.Add(Expression.Assign(local, Op("OpDiv", local, v))); break;
+                                default: return null;
+                            }
+                            Push(local);
+                            break;
+                        }
+                    case OpCode.ASSIGN_GLOBAL:
+                        Push(Call(vm, "JitAssignGlobal", Expression.Constant(ins.opA), Expression.Constant(ins.opB), Pop()));
+                        break;
+                    case OpCode.ASSIGN_IMPORTED_GLOBAL:
+                        Push(Call(vm, "JitAssignImportedGlobal", Expression.Constant(ins.opA), Expression.Constant(ins.opB), Expression.Constant(ins.opC), Pop()));
+                        break;
+                    case OpCode.GET: Flush(); code.Add(Call(vm, "JitGet", Int(ins.opA))); break;
+                    case OpCode.SET: Flush(); code.Add(Call(vm, "JitSet", Int(ins.opA), Int(ins.opB))); break;
+                    case OpCode.NEW_TABLE: Flush(); code.Add(Call(vm, "JitNewTable", Int(ins.opA))); break;
+                    case OpCode.NEW_LIST: Flush(); code.Add(Call(vm, "JitNewList", Int(ins.opA))); break;
+                    case OpCode.PUSH_STASH: Flush(); code.Add(Call(vm, "JitPushStash")); break;
+                    case OpCode.POP_STASH: Flush(); code.Add(Call(vm, "JitPopStash")); break;
+                    case OpCode.JUMP:
+                        Flush();
+                        code.Add(Expression.Goto(labels[pc + ins.opA]));
+                        break;
+                    case OpCode.JUMP_BACK:
+                        Flush();
+                        code.Add(Expression.Goto(labels[pc - ins.opA]));
+                        break;
+                    case OpCode.JUMP_IF_NOT_TRUE:
+                        {
+                            Expression c = Pop();
+                            Flush();
+                            code.Add(Expression.IfThen(Expression.Not(Op("ToBool", c)), Expression.Goto(labels[pc + ins.opA])));
+                            break;
+                        }
+                    case OpCode.OPEN_ENV:
+                    case OpCode.CLOSE_ENV:
+                    case OpCode.RETURN_SET:
+                        break;
+                    case OpCode.RETURN:
+                        code.Add(Expression.Return(ret, Pop()));
+                        pending.Clear();
+                        break;
+                    case OpCode.CLOSE_FUNCTION:
+                        pending.Clear();
+                        code.Add(Expression.Return(ret, Op("Void")));
+                        break;
+                    case OpCode.ADD: Binary("Add"); break;
+                    case OpCode.APPEND: Binary("Append"); break;
+                    case OpCode.SUBTRACT: Binary("Sub"); break;
+                    case OpCode.MULTIPLY: Binary("Mul"); break;
+                    case OpCode.DIVIDE: Binary("OpDiv"); break;
+                    case OpCode.EQUALS: Binary("Eq"); break;
+                    case OpCode.NOT_EQUALS: Binary("Ne"); break;
+                    case OpCode.GREATER_EQUALS: Binary("Ge"); break;
+                    case OpCode.LESS_EQUALS: Binary("Le"); break;
+                    case OpCode.GREATER: Binary("Gt"); break;
+                    case OpCode.LESS: Binary("Lt"); break;
+                    case OpCode.AND: Binary("And"); break;
+                    case OpCode.OR: Binary("Or"); break;
+                    case OpCode.XOR: Binary("Xor"); break;
+                    case OpCode.NEGATE: Push(Op("Neg", Pop())); break;
+                    case OpCode.NOT: Push(Op("Not", Pop())); break;
+                    case OpCode.ADD_IMMEDIATE: Immediate("AddI"); break;
+                    case OpCode.SUBTRACT_IMMEDIATE: Immediate("SubI"); break;
+                    case OpCode.MULTIPLY_IMMEDIATE: Immediate("MulI"); break;
+                    case OpCode.LESS_IMMEDIATE: Immediate("LtI"); break;
+                    case OpCode.LESS_EQUALS_IMMEDIATE: Immediate("LeI"); break;
+                    case OpCode.GREATER_IMMEDIATE: Immediate("GtI"); break;
+                    case OpCode.GREATER_EQUALS_IMMEDIATE: Immediate("GeI"); break;
+                    case OpCode.EQUALS_IMMEDIATE: Immediate("EqI"); break;
+                    case OpCode.NOT_EQUALS_IMMEDIATE: Immediate("NeI"); break;
+                    case OpCode.CALL:
+                        Flush();
+                        Push(Call(vm, "JitCall"));
+                        break;
+                    default:
+                        rejectReason = ins.opCode.ToString();
+                        return null;
+                }
+
+                continue;
+                void Binary(string p_op)
+                {
+                    Expression rhs = Pop();
+                    Expression lhs = Pop();
+                    Push(Op(p_op, lhs, rhs));
+                }
+                void Immediate(string p_op)
+                {
+                    Push(Op(p_op, Pop(), Long(ins.opA)));
+                }
+            }
+            code.Add(Expression.Label(ret, Op("Void")));
+            Expression block = Expression.Block(U, variables, code);
+            return Expression.Lambda<Func<VM, Unit>>(block, "jit_" + p_function.Name, new[] { vm }).Compile();
+        }
+    }
+
+    // The operations of VM.Run, one per method, with the same fast paths and
+    // the same fallbacks.
+    public static class JitOps
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Void() { return new Unit(UnitType.Void); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Bool(bool p_value) { return new Unit(p_value); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool ToBool(Unit p_value) { return p_value.ToBool(); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit CheckValue(Unit p_value)
+        {
+            if (Unit.IsEmpty(p_value))
+                throw Exceptions.non_value_assign;
+            return p_value;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Add(Unit a, Unit b)
+        {
+            if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue + b.integerValue);
+            if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue + b.floatValue);
+            return a + b;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Sub(Unit a, Unit b)
+        {
+            if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue - b.integerValue);
+            if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue - b.floatValue);
+            return a - b;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Mul(Unit a, Unit b)
+        {
+            if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue * b.integerValue);
+            if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue * b.floatValue);
+            return b * a;
+        }
+        public static Unit OpAdd(Unit a, Unit b) { return a + b; }
+        public static Unit OpSub(Unit a, Unit b) { return a - b; }
+        public static Unit OpMul(Unit a, Unit b) { return a * b; }
+        public static Unit OpDiv(Unit a, Unit b) { return a / b; }
+        public static Unit Neg(Unit a) { return -a; }
+        public static Unit Append(Unit a, Unit b) { return new Unit(a.ToString() + b.ToString()); }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Eq(Unit lhs, Unit rhs) { return new Unit(VM.FastEquals(rhs, lhs)); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Ne(Unit lhs, Unit rhs) { return new Unit(!VM.FastEquals(rhs, lhs)); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Ge(Unit lhs, Unit rhs)
+        {
+            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue >= rhs.integerValue);
+            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue >= rhs.floatValue);
+            return new Unit(lhs.CompareTo(rhs) >= 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Le(Unit lhs, Unit rhs)
+        {
+            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue <= rhs.integerValue);
+            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue <= rhs.floatValue);
+            return new Unit(lhs.CompareTo(rhs) <= 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Gt(Unit lhs, Unit rhs)
+        {
+            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue > rhs.integerValue);
+            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue > rhs.floatValue);
+            return new Unit(lhs.CompareTo(rhs) > 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit Lt(Unit lhs, Unit rhs)
+        {
+            if (lhs.IsInteger && rhs.IsInteger) return new Unit(lhs.integerValue < rhs.integerValue);
+            if (lhs.IsFloat && rhs.IsFloat) return new Unit(lhs.floatValue < rhs.floatValue);
+            return new Unit(lhs.CompareTo(rhs) < 0);
+        }
+        public static Unit Not(Unit a) { return new Unit(!a.ToBool()); }
+        public static Unit And(Unit a, Unit b) { return new Unit(a.ToBool() && b.ToBool()); }
+        public static Unit Or(Unit a, Unit b) { return new Unit(a.ToBool() || b.ToBool()); }
+        public static Unit Xor(Unit a, Unit b) { return new Unit(a.ToBool() ^ b.ToBool()); }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit AddI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue + k);
+            return a + new Unit((Integer)k);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit SubI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue - k);
+            return a - new Unit((Integer)k);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit MulI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue * k);
+            return new Unit((Integer)k) * a;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit LtI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue < k);
+            return new Unit(a.CompareTo(new Unit((Integer)k)) < 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit LeI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue <= k);
+            return new Unit(a.CompareTo(new Unit((Integer)k)) <= 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit GtI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue > k);
+            return new Unit(a.CompareTo(new Unit((Integer)k)) > 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit GeI(Unit a, long k)
+        {
+            if (a.IsInteger) return new Unit(a.integerValue >= k);
+            return new Unit(a.CompareTo(new Unit((Integer)k)) >= 0);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit EqI(Unit a, long k)
+        {
+            return new Unit(a.IsInteger ? a.integerValue == k : VM.FastEquals(new Unit((Integer)k), a));
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Unit NeI(Unit a, long k)
+        {
+            return new Unit(a.IsInteger ? a.integerValue != k : !VM.FastEquals(new Unit((Integer)k), a));
+        }
+    }
+}

@@ -285,6 +285,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   28 lições em `lightning_playground/tour/`, do primeiro programa a macros e à
   Lisp, cada uma com um programa que roda no navegador. `check_tour.py` roda
   todas no CI.
-- Próximo: o JIT (IR → código .NET) e a medição contra a VM. Na velocidade, o
-  que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
-  `CalculateEnvShift` e as chamadas de função.
+- 31/12: primeira versão do JIT (`lightning/VM/Jit.cs`, `docs/jit.md`),
+  desligada por padrão (`LIGHTNING_JIT=1`). Uma função chamada duas vezes vira
+  código .NET, compilado em segundo plano; variáveis em variáveis .NET e a pilha
+  de operandos em temporárias, com as mesmas operações da VM. Todas as suítes
+  passam com ele ligado (e o CI roda uma vez com ele). Um laço dentro de uma
+  função ficou 4 vezes mais rápido, `fib` 1,2 a 1,4 vez; os benchmarks com o
+  laço no corpo principal não mudam. A VM ganhou `ExecGet`, `ExecSet`,
+  `AssignGlobal`, `ExecNewTable` e `ExecNewList`, usados pelos dois.
+- Próximo: closures no JIT, laços do corpo principal, IL direto e
+  especialização de tipos (ver `docs/jit.md`).

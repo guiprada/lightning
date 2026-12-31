@@ -927,6 +927,7 @@ namespace lightningPrelude
                 }
 
                 function.Body[i] = next;
+                    function.InvalidateJit();
             }
         }
         // A module already imported by the module being imported now moves to
@@ -966,6 +967,7 @@ namespace lightningPrelude
                 {
                     next.opB = new_index;
                     function.Body[i] = next;
+                    function.InvalidateJit();
                 }
                 else if (next.opCode == OpCode.DECLARE_FUNCTION)
                 {
@@ -980,6 +982,7 @@ namespace lightningPrelude
                     }
                     next.opC = (Operand)data_idx;
                     function.Body[i] = next;
+                    function.InvalidateJit();
                     PointToModule(module, declared, new_index, pointed, importing_vm, imported_vm);
                 }
             }

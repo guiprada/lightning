@@ -22,3 +22,5 @@ jobs:
         run: dotnet run --project lightning_test_runner -c Release -- --compilado
       - name: Lições do tour
         run: dotnet build -c Release lightning_interpreter && python3 lightning_playground/check_tour.py
+      - name: Testes com o JIT
+        run: LIGHTNING_JIT=1 LIGHTNING_JIT_SYNC=1 dotnet run --project lightning_test_runner -c Release

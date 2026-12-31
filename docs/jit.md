@@ -1,0 +1,61 @@
+# JIT
+
+Primeira versão, desligada por padrão. Para ligar:
+
+    LIGHTNING_JIT=1 lightning_interpreter programa.ltn
+
+Uma função que é chamada duas vezes é compilada para código .NET
+(`lightning/VM/Jit.cs`): o IR vira uma árvore de `System.Linq.Expressions`, que o
+JIT do .NET transforma em código de máquina. A compilação roda numa thread do
+pool enquanto o interpretador continua executando a função; na próxima chamada
+depois de pronta, ela já roda compilada.
+
+O código compilado:
+
+- guarda as variáveis da função em variáveis .NET, em vez dos envs da VM;
+- guarda a pilha de operandos em temporárias .NET dentro de um trecho reto, e
+  só passa para a pilha da VM antes de uma chamada, de um salto ou de uma
+  instrução que mexe na pilha (GET, SET, NEW_TABLE...), então quem é chamado
+  encontra os argumentos onde o interpretador põe;
+- faz cada operação como a VM (`JitOps` repete as fases rápidas e os fallbacks
+  de `VM.Run`), então o resultado é o mesmo; só a posição nos erros se perde.
+
+Ficam com o interpretador as funções que criam closures (`DECLARE_FUNCTION`),
+as que são closures (upvalues), as que leem variáveis fora dos próprios envs e o
+corpo principal do programa. Uma chamada compilada roda no máximo 200 níveis de
+profundidade na pilha do .NET; mais fundo, volta para o interpretador, que tem
+pilha própria. Quando um módulo é realocado e o corpo de uma função muda, a
+versão compilada é descartada.
+
+Variáveis de ambiente:
+
+| Variável | Efeito |
+| --- | --- |
+| `LIGHTNING_JIT=1` | liga o JIT |
+| `LIGHTNING_JIT_SYNC=1` | compila na hora, na thread do programa (o CI usa) |
+| `LIGHTNING_JIT_STATS=1` | no fim, quantas funções foram compiladas, o tempo de compilação e o que ficou com o interpretador |
+
+## Medidas (31/12, 4 núcleos, mediana de 5)
+
+| Programa | VM | JIT |
+| --- | --- | --- |
+| `soma(100000)` 20 vezes, laço dentro de função | 150 ms | 36 ms |
+| `fib(30)` | 246 ms | 194 a 219 ms |
+| benchmark `fib` (fib 29) | 176 ms | 128 a 146 ms |
+| benchmark `metodos` | 272 ms | 302 ms |
+| benchmarks `laco`, `tabelas`, `closures`, `strings` | sem diferença | (o laço está no corpo principal) |
+
+O ganho aparece quando o trabalho está dentro de funções. Os benchmarks de laço
+rodam no corpo principal, que não é compilado. Em `metodos`, o método roda
+compilado, mas fica mais lento num programa curto: as chamadas ao resto da VM
+(GET, SET) ainda não estão otimizadas pelo .NET quando o programa acaba.
+
+## Próximos passos
+
+- compilar closures (ler e escrever upvalues);
+- compilar laços do corpo principal (entrar no código compilado no meio do
+  laço);
+- emitir IL direto em vez de árvores de expressão: compilar uma função leva
+  cerca de 14 ms hoje, o que pesa em programas com muitas funções;
+- especializar tipos: quando uma variável só recebe inteiros, guardar um `long`
+  em vez de um `Unit`.

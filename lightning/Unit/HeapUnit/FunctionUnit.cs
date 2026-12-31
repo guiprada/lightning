@@ -13,6 +13,26 @@ namespace lightningUnit
         public string Module { get; private set; }
         public Operand OriginalPosition { get; private set; }
 
+        // JIT state (see lightningVM.Jit): the compiled body, how many calls
+        // it has had while interpreted, and whether compiling it failed.
+        public System.Func<lightningVM.VM, Unit> Jitted;
+        public int JitCalls;
+        public bool JitFailed;
+        public int JitVersion;
+
+        // Called when the body changes (module relocation), so a compiled
+        // copy of the old body is not used.
+        public void InvalidateJit()
+        {
+            lock (lightningVM.Jit.Rejected)
+            {
+                JitVersion++;
+                Jitted = null;
+                JitCalls = 0;
+                JitFailed = false;
+            }
+        }
+
         public override UnitType UnitType
         {
             get
