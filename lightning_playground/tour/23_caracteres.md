@@ -16,6 +16,7 @@ function conta(s) {
 	}
 	return letras .. " letras e " .. digitos .. " algarismos"
 }
-write_line(conta("Rua das Flores, 123"))
+write_line("\"Rua das Flores, 123\" tem " .. conta("Rua das Flores, 123"))
+write_line("'7' é algarismo: " .. char.is_digit('7'))
 return char.is_digit('7')
 ```

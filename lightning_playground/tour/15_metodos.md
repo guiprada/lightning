@@ -15,8 +15,8 @@ conta.extrato = function(self) {
 	return self.dono .. ": " .. self.saldo
 }
 
-conta:deposita(100)
-conta:deposita(50)
-write_line(conta:extrato())
+write_line("saldo depois de depositar 100: " .. conta:deposita(100))
+write_line("saldo depois de depositar 50: " .. conta:deposita(50))
+write_line("extrato: " .. conta:extrato())
 return conta.saldo
 ```

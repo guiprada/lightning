@@ -18,5 +18,6 @@ function fatorial(n) {
 }
 
 write_line("fib(20) = " .. fib(20))
+write_line("20! = " .. fatorial(20))
 return fatorial(20)
 ```

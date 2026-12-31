@@ -13,7 +13,8 @@ assert(1 + 1, 2, "soma")
 assert("a" .. "b", "ab", "junta")
 assert(math.mod(10, 3), 1, "resto")
 
-// devolve quantos asserts falharam
+// quantos asserts falharam
+write_line("asserts que falharam: " .. assert_counter.get_error_counter())
 return assert_counter.get_error_counter()
 ```
 

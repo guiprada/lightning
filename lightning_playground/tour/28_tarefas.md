@@ -15,9 +15,10 @@ function soma_ate(n) {
 
 var resultados = tasks(4, soma_ate, 1000)
 for (var i = 0; i < resultados:size(); i++)
-	write_line("tarefa " .. i .. ": " .. resultados[i]:unwrap())
+	write_line("tarefa " .. i .. ", soma de 1 a 1000: " .. resultados[i]:unwrap())
 
 var quadrados = ListInit(8, 0)
 quadrados:pmap(\(item, indice) { return indice * indice })
+write_line("quadrados com pmap: " .. quadrados:elements_to_string())
 return quadrados[7]
 ```

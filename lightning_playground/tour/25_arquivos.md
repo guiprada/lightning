@@ -15,8 +15,10 @@ file.append("notas.txt", "Bia 8\n")
 var lido = file.load("notas.txt")
 if (lido:is_error())
 	return "não consegui ler"
+write_line("conteúdo de notas.txt:")
 write_line(lido:unwrap())
 
 var nada = file.load("nao_existe.txt")
+write_line("ler um arquivo que não existe deu erro: " .. nada:is_error())
 return nada:is_error()
 ```

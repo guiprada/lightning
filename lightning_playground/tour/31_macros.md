@@ -20,6 +20,7 @@ macro quadrado(x) {
 }
 
 var x = 3
-unless!(x > 10, { write_line("x é pequeno") })
+unless!(x > 10, { write_line("unless: x não passa de 10") })
+write_line("quadrado!(x + 1) = " .. quadrado!(x + 1))
 return quadrado!(x + 1)
 ```

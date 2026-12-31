@@ -14,5 +14,6 @@ function cumprimenta(nome) {
 }
 
 cumprimenta("Bia")
+write_line("área de 3 por 4: " .. area(3, 4))
 return area(3, 4)
 ```

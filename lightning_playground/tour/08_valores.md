@@ -11,10 +11,10 @@ function aplica_duas_vezes(f, x) {
 }
 
 var dobro = \(x) { return x * 2 }
-write_line(aplica_duas_vezes(dobro, 5))
-write_line(aplica_duas_vezes(\(s) { return s .. "!" }, "oi"))
+write_line("dobro duas vezes de 5: " .. aplica_duas_vezes(dobro, 5))
+write_line("exclamação duas vezes: " .. aplica_duas_vezes(\(s) { return s .. "!" }, "oi"))
 
 var diga_oi = \{ return "oi" }
-write_line(diga_oi())
+write_line("lambda sem parâmetros: " .. diga_oi())
 return type(dobro)
 ```

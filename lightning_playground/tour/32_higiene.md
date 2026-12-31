@@ -17,8 +17,9 @@ macro troca(a, b) {
 
 var tmp = 1
 var y = 2
+write_line("antes: tmp = " .. tmp .. ", y = " .. y)
 troca!(tmp, y)
-write_line("tmp = " .. tmp .. ", y = " .. y)
+write_line("depois de troca!: tmp = " .. tmp .. ", y = " .. y)
 return tmp
 ```
 

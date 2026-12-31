@@ -16,18 +16,19 @@ Mais algumas operações de tabela:
 var original = [3, 1, 2]
 var copia = original:clone()
 copia:push(9)
-write_line(original:size() .. " e " .. copia:size())
+write_line("a original tem " .. original:size() .. " itens, a cópia " .. copia:size())
 
 original:reverse()
-write_line(original:elements_to_string())
+write_line("depois do reverse: " .. original:elements_to_string())
 
 var config = [cor: "azul"]
 config:merge([cor: "verde", tamanho: 10])
-write_line(config.cor .. ", " .. config.tamanho)
+write_line("depois do merge, cor: " .. config.cor .. ", tamanho: " .. config.tamanho)
 
 var numeros = [5, 6, 7, 8]
 var meio = numeros:slice(1, 2)
-write_line(meio:elements_to_string() .. " / sobrou " .. numeros:elements_to_string())
+write_line("slice(1, 2) tirou " .. meio:elements_to_string() .. " e sobrou " .. numeros:elements_to_string())
+write_line("itens de lista em [1, 2, [a: 1]]: " .. [1, 2, [a: 1]]:size_elem())
 return [1, 2, [a: 1]]:size_elem()
 ```
 

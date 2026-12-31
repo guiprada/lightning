@@ -18,8 +18,8 @@ var a = contador()
 var b = contador()
 a()
 a()
-write_line("a: " .. a())
-write_line("b: " .. b())
+write_line("a, chamado pela 3ª vez: " .. a())
+write_line("b, chamado pela 1ª vez: " .. b())
 return a()
 ```
 

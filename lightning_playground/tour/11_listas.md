@@ -12,15 +12,16 @@ mapa ao mesmo tempo. Como lista, os itens têm índices a partir de 0.
 var frutas = ["maçã", "banana"]
 frutas:push("caju")
 frutas[0] = "pitanga"
-write_line(frutas:size())
-write_line(frutas:elements_to_string())
+write_line("quantas frutas: " .. frutas:size())
+write_line("a lista: " .. frutas:elements_to_string())
 
 var ultima = frutas:pop()
-write_line("tirei " .. ultima:unwrap())
+write_line("pop tirou: " .. ultima:unwrap())
 
 for (var i = 0; i < frutas:size(); i++)
-	write_line(i .. ": " .. frutas[i])
+	write_line("fruta " .. i .. ": " .. frutas[i])
 
 var zeros = ListInit(5, 0)
+write_line("ListInit(5, 0) tem " .. zeros:size() .. " itens")
 return zeros:size()
 ```

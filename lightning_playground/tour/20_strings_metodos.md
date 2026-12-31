@@ -13,18 +13,18 @@ Além de `length`, `slice`, `char_at` e `contains`, as strings têm:
 - `split(i)`: **corta a própria string** na posição `i` e devolve o pedaço do fim.
 
 ```celeste
-write_line("As tres primeiras letras sao '" .. "Celeste":slice(0, 3):to_lower() .. "'")
-write_line("ação":to_upper())
+write_line("As três primeiras letras, em minúsculas: '" .. "Celeste":slice(0, 3):to_lower() .. "'")
+write_line("ação em maiúsculas: " .. "ação":to_upper())
 
 var letras = "sol":to_list()
-write_line(letras:elements_to_string())
-write_line("41":to_integer() + 1)
-write_line("2.5":to_float() * 2.0)
-write_line("col1\tcol2":escape())   // mostra a barra e o t, em vez da tabulação
-write_line("abc":contains_char('b'))
+write_line("sol como lista: " .. letras:elements_to_string())
+write_line("\"41\" virou número, mais 1: " .. ("41":to_integer() + 1))
+write_line("\"2.5\" virou Float, vezes 2: " .. ("2.5":to_float() * 2.0))
+write_line("escape mostra a barra e o t: " .. "col1\tcol2":escape())
+write_line("abc tem o caractere b: " .. "abc":contains_char('b'))
 
 var s = "Celeste"
 var fim = s:split(3)
-write_line(s .. " + " .. fim)
+write_line("split(3) deixou " .. s .. " e devolveu " .. fim)
 return s
 ```

@@ -14,7 +14,8 @@ cidade.habitantes = 1963726
 cidade["fundada"] = 1693
 
 var campo = "estado"
-write_line(cidade.nome .. " - " .. cidade[campo])
+write_line("com ponto: " .. cidade.nome .. ", com colchetes: " .. cidade[campo])
+write_line("fundada em " .. cidade.fundada)
 
 var contagem = [:]
 var palavras = ["sol", "lua", "sol", "mar", "sol"]
@@ -26,5 +27,6 @@ for (var i = 0; i < palavras:size(); i++) {
 	else
 		contagem[p] = anterior:unwrap() + 1
 }
+write_line("sol aparece " .. contagem.sol .. " vezes, lua " .. contagem.lua)
 return contagem.sol
 ```

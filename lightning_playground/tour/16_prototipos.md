@@ -23,7 +23,8 @@ Ponto.texto = function(self) {
 
 var a = novo_ponto(1, 2)
 var b = novo_ponto(10, 20)
-write_line(a:soma(b):texto())
+write_line("a = " .. a:texto() .. ", b = " .. b:texto())
+write_line("a + b = " .. a:soma(b):texto())
 return a:texto()
 ```
 

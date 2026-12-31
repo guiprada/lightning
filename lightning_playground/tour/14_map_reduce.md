@@ -8,12 +8,13 @@ tabela `acc` onde você guarda o resultado. `sort()` ordena.
 ```celeste
 var numeros = [5, 3, 8, 1]
 numeros:map(\(x, i) { return x * x })
-write_line(numeros:elements_to_string())
+write_line("depois do map (ao quadrado): " .. numeros:elements_to_string())
 
 numeros:sort()
-write_line(numeros:elements_to_string())
+write_line("depois do sort: " .. numeros:elements_to_string())
 
 var total = [soma: 0]
 numeros:reduce(\(x, i, acc) { acc.soma = acc.soma + x }, total)
+write_line("soma com reduce: " .. total.soma)
 return total.soma
 ```

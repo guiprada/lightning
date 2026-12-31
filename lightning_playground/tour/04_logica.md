@@ -12,10 +12,10 @@ Uma escolha de propósito: `==` entre tipos diferentes é erro, não `false`.
 function nada_aqui() { return false }
 
 var x = 5
-write_line(x > 3 and x < 10)
-write_line(x == 5 or nada_aqui())
-write_line(true xor true)
-write_line(!(x == 5))
+write_line("x está entre 3 e 10: " .. (x > 3 and x < 10))
+write_line("x é 5 ou nada_aqui(): " .. (x == 5 or nada_aqui()))
+write_line("true xor true: " .. (true xor true))
+write_line("não (x é 5): " .. !(x == 5))
 
 // tire o // para ver o erro de comparar tipos diferentes
 // write_line(1 == 1.0)

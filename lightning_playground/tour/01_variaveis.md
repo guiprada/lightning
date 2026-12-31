@@ -10,11 +10,12 @@ var nome = "Ana"
 var idade = 30
 {
 	var idade = 31   // outra variável, só dentro deste bloco
-	write_line("dentro: " .. idade)
+	write_line("idade dentro do bloco: " .. idade)
 }
-write_line(nome .. " tem " .. idade .. " anos")
+write_line("idade fora do bloco: " .. nome .. " tem " .. idade .. " anos")
 
 idade = idade + 1
 idade += 1           // o mesmo que idade = idade + 1
+write_line("depois de somar 1 duas vezes: " .. idade)
 return idade
 ```

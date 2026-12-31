@@ -22,7 +22,8 @@ chama as funções da Celeste pelo nome.
 (c)
 (c)
 (display (.. "fib 20 = " (fib 20)))
-(display (.. "contador: " (c)))
+(display (.. "contador, na 3ª chamada: " (c)))
+(display (.. "raiz de 2: " (math.sqroot 2.0)))
 (math.sqroot 2.0)
 ```
 

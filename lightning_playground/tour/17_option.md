@@ -17,7 +17,8 @@ function busca(lista, alvo) {
 var nomes = ["Ana", "Bia", "Caio"]
 var achou = busca(nomes, "Bia")
 var nada = busca(nomes, "Davi")
-write_line(achou:has_value() .. " " .. achou:unwrap())
-write_line(nada:has_value())
+write_line("achou Bia: " .. achou:has_value() .. ", na posição " .. achou:unwrap())
+write_line("achou Davi: " .. nada:has_value())
+write_line("posição de Davi, ou -1: " .. nada:default(-1))
 return nada:default(-1)
 ```

@@ -15,7 +15,10 @@ teclado.
 var conta = "return 6 * 7"
 write_line(conta .. " dá " .. eval(conta))
 
-write_line(type(1.5) .. ", " .. to_string([1, 2]:size()) .. ", " .. is_number("1"))
+write_line("type(1.5): " .. type(1.5))
+write_line("to_string do tamanho de [1, 2]: " .. to_string([1, 2]:size()))
+write_line("\"1\" é número: " .. is_number("1"))
 write_line("sistema: " .. get_os())
+write_line("núcleos: " .. machine.processor_count())
 return machine.processor_count() > 0
 ```
