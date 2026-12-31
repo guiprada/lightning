@@ -593,16 +593,21 @@ namespace lightningPrelude
             {
                 Operand old_module_index = m.ImportIndex;
                 Operand copied_module_index;
-                if (!importing_vm.modules.Contains(m))
+                // Match by instance, not by name: the same file loaded again
+                // in another VM is another module, whose globals were
+                // relocated in another order; sharing the index would make its
+                // functions read the first copy's globals.
+                int existing = importing_vm.modules.FindIndex(x => ReferenceEquals(x, m));
+                if (existing < 0)
                 {
                     copied_module_index = importing_vm.AddModule(m);
                 }
                 else
-                    copied_module_index = (Operand)importing_vm.modules.IndexOf(m);
+                    copied_module_index = (Operand)existing;
 
                 m.ImportIndex = copied_module_index;// ready for next import
                 relocated_modules.Add(old_module_index, copied_module_index);
-                ImportModule(m, (Operand)copied_module_index, pointed);
+                ImportModule(m, (Operand)copied_module_index, pointed, importing_vm, imported_vm);
             }
 
             ModuleUnit module = new ModuleUnit(name, null, null, null);
@@ -817,6 +822,10 @@ namespace lightningPrelude
                         next.opB = relocationInfo.moduleIndex;
                     }
                 }
+                else if (next.opCode == OpCode.DECLARE_FUNCTION && relocationInfo.pointedFunctions.Contains(function))
+                {
+                    // already moved to the importing VM's data by ImportModule
+                }
                 else if (next.opCode == OpCode.DECLARE_FUNCTION)
                 {
                     Unit this_value = relocationInfo.importedVM.Data[next.opC];
@@ -923,15 +932,15 @@ namespace lightningPrelude
         // A module already imported by the module being imported now moves to
         // a new index in the importing VM: every function of it, the ones in
         // its table and the helpers in its globals, points to the new index.
-        static void ImportModule(ModuleUnit module, Operand new_index, HashSet<FunctionUnit> pointed)
+        static void ImportModule(ModuleUnit module, Operand new_index, HashSet<FunctionUnit> pointed, VM importing_vm, VM imported_vm)
         {
             foreach (KeyValuePair<Unit, Unit> entry in module.Table)
-                PointToModule(entry.Value, new_index, pointed);
+                PointToModule(module, entry.Value, new_index, pointed, importing_vm, imported_vm);
             foreach (Unit global in module.Globals)
-                PointToModule(global, new_index, pointed);
+                PointToModule(module, global, new_index, pointed, importing_vm, imported_vm);
         }
 
-        static void PointToModule(Unit value, Operand new_index, HashSet<FunctionUnit> pointed)
+        static void PointToModule(ModuleUnit module, Unit value, Operand new_index, HashSet<FunctionUnit> pointed, VM importing_vm, VM imported_vm)
         {
             FunctionUnit function;
             if (value.UnitType == UnitType.Function)
@@ -940,7 +949,13 @@ namespace lightningPrelude
                 function = ((ClosureUnit)value.heapUnitValue).Function;
             else
                 return;
-            pointed.Add(function);
+            // A module's table can also hold functions of the modules it
+            // imported (FindFunction copies every table it walks); those
+            // belong to their own module and are pointed when it is imported.
+            if (function.Module != module.Name)
+                return;
+            if (!pointed.Add(function))
+                return;
             for (Operand i = 0; i < function.Body.Count; i++)
             {
                 Instruction next = function.Body[i];
@@ -951,6 +966,21 @@ namespace lightningPrelude
                 {
                     next.opB = new_index;
                     function.Body[i] = next;
+                }
+                else if (next.opCode == OpCode.DECLARE_FUNCTION)
+                {
+                    // The function this one declares lives in the data of the
+                    // VM it ran in; the code now runs in the importing VM.
+                    Unit declared = imported_vm.Data[next.opC];
+                    int data_idx = importing_vm.Data.FindIndex(u => u.UnitType == declared.UnitType && u.Equals(declared));
+                    if (data_idx < 0)
+                    {
+                        data_idx = importing_vm.Data.Count;
+                        importing_vm.Data.Add(declared);
+                    }
+                    next.opC = (Operand)data_idx;
+                    function.Body[i] = next;
+                    PointToModule(module, declared, new_index, pointed, importing_vm, imported_vm);
                 }
             }
         }

@@ -179,9 +179,11 @@ namespace lightningVM
 
         public Operand AddModule(ModuleUnit p_module)
         {
-            LoadedModules.Add(p_module.Name, LoadedModules.Count);
             modules.Add(p_module);
-            return (Operand)(LoadedModules.Count - 1);
+            // A second copy of a module (the same file loaded in another VM)
+            // keeps its own index; the name keeps pointing to the first.
+            LoadedModules.TryAdd(p_module.Name, modules.Count - 1);
+            return (Operand)(modules.Count - 1);
         }
 
         public Unit GetGlobal(Operand p_address)
