@@ -1,0 +1,11 @@
+// Um módulo que importa outro, carregado depois de outros módulos (os do
+// assert). Ao importar, os índices de módulo do submódulo eram remapeados duas
+// vezes e podiam cair no módulo errado ("Table does not contain").
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var externo = require("tests/apoio/modulo_externo.ltn")
+
+assert(externo.vogais_em_moldura("celeste"), "{3}", "funcao do submodulo com literais")
+assert(externo.saudacao("Gui"), "[ola, Gui]!", "funcao local do submodulo")
+
+return assert_counter.get_error_counter()

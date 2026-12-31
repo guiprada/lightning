@@ -1,0 +1,7 @@
+// Módulo que importa outro módulo (modulo_funcoes.ltn) e usa as funções dele.
+var interno = require("tests/apoio/modulo_funcoes.ltn")
+function moldura(s) { return "{" .. s .. "}" }
+var m = [:]
+m.vogais_em_moldura = function(s) { return moldura(to_string(interno.vogais(s))) }
+m.saudacao = function(nome) { return interno.saudacao(nome) .. "!" }
+return m

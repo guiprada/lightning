@@ -720,7 +720,13 @@ namespace lightningCompiler
 				if (maybe_call.HasValue)
 					this_called = maybe_call.Value;
 				else
+				{
+					// Calling a name that is not declared (yet) used to emit
+					// nothing at all, so the program ran on with the arguments
+					// left on the stack and a missing result.
+					Error("Variable: " + p_node.Variable.Name + " not found!", p_node.PositionData);
 					return;
+				}
 			}
 
 			if (p_node.Variable.Indexes.Count == 0)

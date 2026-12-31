@@ -497,6 +497,14 @@ namespace lightningPrelude
             public Dictionary<Operand, Operand> relocatedModules;
             public ModuleUnit module;
             public Operand moduleIndex;
+            // A function reached by more than one path (a table and a global,
+            // recursion) is relocated once: a second pass would remap its
+            // module indexes again.
+            public HashSet<FunctionUnit> relocatedFunctions;
+            // Functions of submodules that ImportModule already pointed at
+            // their module's new index; their LOAD_IMPORTED_* are not
+            // remapped again (the new index could collide with an old one).
+            public HashSet<FunctionUnit> pointedFunctions;
             public RelocationInfo(
                 VM p_importingVM,
                 VM p_importedVM,
@@ -519,6 +527,8 @@ namespace lightningPrelude
                 relocatedModules = p_relocatedModules;
                 module = p_module;
                 moduleIndex = p_moduleIndex;
+                relocatedFunctions = new HashSet<FunctionUnit>(ReferenceEqualityComparer.Instance);
+                pointedFunctions = new HashSet<FunctionUnit>(ReferenceEqualityComparer.Instance);
             }
         }
 
@@ -559,6 +569,7 @@ namespace lightningPrelude
         internal static ModuleUnit MakeModule(Unit this_value, string name, VM importing_vm, VM imported_vm)
         {
             Dictionary<Operand, Operand> relocated_modules = new Dictionary<Operand, Operand>();
+            HashSet<FunctionUnit> pointed = new HashSet<FunctionUnit>(ReferenceEqualityComparer.Instance);
             foreach (ModuleUnit m in imported_vm.modules)
             {
                 Operand old_module_index = m.ImportIndex;
@@ -572,7 +583,7 @@ namespace lightningPrelude
 
                 m.ImportIndex = copied_module_index;// ready for next import
                 relocated_modules.Add(old_module_index, copied_module_index);
-                ImportModule(m, (Operand)copied_module_index);
+                ImportModule(m, (Operand)copied_module_index, pointed);
             }
 
             ModuleUnit module = new ModuleUnit(name, null, null, null);
@@ -589,6 +600,7 @@ namespace lightningPrelude
                 relocated_modules,
                 module,
                 (Operand)module_index);
+            relocationInfo.pointedFunctions = pointed;
 
             if (this_value.UnitType == UnitType.Function)
                 RelocateFunction((FunctionUnit)this_value.heapUnitValue, relocationInfo);
@@ -638,11 +650,13 @@ namespace lightningPrelude
 
         static void RelocateFunction(FunctionUnit function, RelocationInfo relocationInfo)
         {
+            if (!relocationInfo.relocatedFunctions.Add(function))
+                return;
             List<TableUnit> relocation_stack = new List<TableUnit>();
             // Functions held in the module's globals that this function calls
             // (helpers, recursion): they read the module's data too, so they
             // are relocated as well. Relocating a function twice changes
-            // nothing, because its LOAD_GLOBAL/LOAD_DATA are already rewritten.
+            // nothing (see relocatedFunctions).
             List<Unit> function_stack = new List<Unit>();
             RelocateChunk(function, relocationInfo);
 
@@ -807,7 +821,11 @@ namespace lightningPrelude
                 }
                 else if (next.opCode == OpCode.LOAD_IMPORTED_GLOBAL)
                 {
-                    if (relocationInfo.relocatedModules.ContainsKey(next.opB))
+                    if (relocationInfo.pointedFunctions.Contains(function))
+                    {
+                        // already points at the submodule's new index
+                    }
+                    else if (relocationInfo.relocatedModules.ContainsKey(next.opB))
                     {
                         next.opB = relocationInfo.relocatedModules[next.opB];
                     }
@@ -829,7 +847,11 @@ namespace lightningPrelude
                 }
                 else if (next.opCode == OpCode.ASSIGN_IMPORTED_GLOBAL)
                 {
-                    if (relocationInfo.relocatedModules.ContainsKey(next.opB))
+                    if (relocationInfo.pointedFunctions.Contains(function))
+                    {
+                        // already points at the submodule's new index
+                    }
+                    else if (relocationInfo.relocatedModules.ContainsKey(next.opB))
                     {
                         next.opB = relocationInfo.relocatedModules[next.opB];
                     }
@@ -851,7 +873,11 @@ namespace lightningPrelude
                 }
                 else if (next.opCode == OpCode.LOAD_IMPORTED_DATA)
                 {
-                    if (relocationInfo.relocatedModules.ContainsKey(next.opB))
+                    if (relocationInfo.pointedFunctions.Contains(function))
+                    {
+                        // already points at the submodule's new index
+                    }
+                    else if (relocationInfo.relocatedModules.ContainsKey(next.opB))
                     {
                         next.opB = relocationInfo.relocatedModules[next.opB];
                     }
@@ -875,25 +901,37 @@ namespace lightningPrelude
                 function.Body[i] = next;
             }
         }
-        static void ImportModule(ModuleUnit module, Operand new_index)
+        // A module already imported by the module being imported now moves to
+        // a new index in the importing VM: every function of it, the ones in
+        // its table and the helpers in its globals, points to the new index.
+        static void ImportModule(ModuleUnit module, Operand new_index, HashSet<FunctionUnit> pointed)
         {
             foreach (KeyValuePair<Unit, Unit> entry in module.Table)
-            {
-                if (entry.Value.UnitType == UnitType.Function)
-                {
-                    FunctionUnit function = (FunctionUnit)entry.Value.heapUnitValue;
-                    for (Operand i = 0; i < function.Body.Count; i++)
-                    {
-                        Instruction next = function.Body[i];
+                PointToModule(entry.Value, new_index, pointed);
+            foreach (Unit global in module.Globals)
+                PointToModule(global, new_index, pointed);
+        }
 
-                        if ((next.opCode == OpCode.LOAD_IMPORTED_GLOBAL) ||
-                            (next.opCode == OpCode.LOAD_IMPORTED_DATA) ||
-                            (next.opCode == OpCode.ASSIGN_IMPORTED_GLOBAL))
-                        {
-                            next.opB = new_index;
-                            function.Body[i] = next;
-                        }
-                    }
+        static void PointToModule(Unit value, Operand new_index, HashSet<FunctionUnit> pointed)
+        {
+            FunctionUnit function;
+            if (value.UnitType == UnitType.Function)
+                function = (FunctionUnit)value.heapUnitValue;
+            else if (value.UnitType == UnitType.Closure)
+                function = ((ClosureUnit)value.heapUnitValue).Function;
+            else
+                return;
+            pointed.Add(function);
+            for (Operand i = 0; i < function.Body.Count; i++)
+            {
+                Instruction next = function.Body[i];
+
+                if ((next.opCode == OpCode.LOAD_IMPORTED_GLOBAL) ||
+                    (next.opCode == OpCode.LOAD_IMPORTED_DATA) ||
+                    (next.opCode == OpCode.ASSIGN_IMPORTED_GLOBAL))
+                {
+                    next.opB = new_index;
+                    function.Body[i] = next;
                 }
             }
         }
