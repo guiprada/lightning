@@ -1,0 +1,36 @@
+// O conjunto de Mandelbrot em texto. A função ponto só faz contas com floats,
+// então vira WebAssembly antes de o programa rodar: rode com a caixa wasm
+// ligada e desligada e compare o tempo na barra.
+
+function ponto(cr, ci)
+{
+	var zr = 0.0
+	var zi = 0.0
+	var i = 0
+	while (i < 200 and zr * zr + zi * zi < 4.0)
+	{
+		var t = zr * zr - zi * zi + cr
+		zi = 2.0 * zr * zi + ci
+		zr = t
+		i = i + 1
+	}
+	return i
+}
+
+var y = 0
+while (y < 32)
+{
+	var linha = ""
+	var x = 0
+	while (x < 72)
+	{
+		var n = ponto(-2.1 + to_float(x) * 0.0375, -1.2 + to_float(y) * 0.075)
+		if (n == 200) linha = linha .. "#"
+		else if (n > 12) linha = linha .. "+"
+		else if (n > 5) linha = linha .. "."
+		else linha = linha .. " "
+		x = x + 1
+	}
+	write_line(linha)
+	y = y + 1
+}
