@@ -20,9 +20,11 @@ O código compilado:
 - faz cada operação como a VM (`JitOps` repete as fases rápidas e os fallbacks
   de `VM.Run`), então o resultado é o mesmo; só a posição nos erros se perde.
 
-Ficam com o interpretador as funções que criam closures (`DECLARE_FUNCTION`),
-as que são closures (upvalues), as que leem variáveis fora dos próprios envs e o
-corpo principal do programa. Uma chamada compilada roda no máximo 200 níveis de
+Closures também são compiladas: a chamada abre o env de upvalues como o
+interpretador abre, e o código compilado lê e escreve os upvalues por ele
+(`VM.JitUpvalue`, `VM.JitAssignUpvalue`, com lock na VM paralela). Ficam com o
+interpretador as funções que criam closures (`DECLARE_FUNCTION`), as que leem
+variáveis fora dos próprios envs e o corpo principal do programa. Uma chamada compilada roda no máximo 200 níveis de
 profundidade na pilha do .NET; mais fundo, volta para o interpretador, que tem
 pilha própria. Quando um módulo é realocado e o corpo de uma função muda, a
 versão compilada é descartada.
@@ -69,9 +71,15 @@ rodam no corpo principal, que não é compilado. Em `metodos`, o método roda
 compilado, mas fica mais lento num programa curto: as chamadas ao resto da VM
 (GET, SET) ainda não estão otimizadas pelo .NET quando o programa acaba.
 
+Uma closure chamada 2 milhões de vezes de dentro de uma função compilada
+(`total = total + f(1)`): 527 ms no interpretador, 219 ms com o JIT. O
+benchmark `closures` não muda, porque o laço que chama está no corpo principal.
+A compilação em segundo plano tem um limite: a chamada que já começou no
+interpretador termina nele. Uma função chamada uma vez só, com um laço longo,
+só ganha com a compilação de laços.
+
 ## Próximos passos
 
-- compilar closures (ler e escrever upvalues);
 - compilar laços do corpo principal (entrar no código compilado no meio do
   laço);
 - emitir IL direto em vez de árvores de expressão: compilar uma função leva

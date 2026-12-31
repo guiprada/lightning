@@ -389,8 +389,10 @@ namespace lightningVM
                     for (int i = p_args.Count - 1; i >= 0; i--)
                         stack.Push(p_args[i]);
 
-                instructions.PushRET((Operand)(main.Body.Count - 1));
                 ClosureUnit this_closure = (ClosureUnit)p_callable.heapUnitValue;
+                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (this_closure.Function.Jitted != null || Jit.Warm(this_closure.Function)))
+                    return RunJittedClosure(this_closure);
+                instructions.PushRET((Operand)(main.Body.Count - 1));
 
                 upValues.PushEnv();
 
@@ -579,6 +581,8 @@ namespace lightningVM
                 ClosureUnit this_closure = (ClosureUnit)this_callable.heapUnitValue;
                 if (p_argc != this_closure.Function.Arity && p_argc != ChunkText.CallArgsUnknown)
                     ArgumentCountError(this_closure.Function, p_argc);
+                if (jitDepth < Jit.MaxDepth && (this_closure.Function.Jitted != null || Jit.Warm(this_closure.Function)))
+                    return RunJittedClosure(this_closure);
                 upValues.PushEnv();
                 foreach (UpValueUnit u in this_closure.UpValues)
                     upValues.Add(u);
@@ -613,6 +617,59 @@ namespace lightningVM
             return new Unit(UnitType.Void);
         }
 
+        // A compiled closure body reads its upvalues from the upvalue env that
+        // the call opens, as the interpreter's does.
+        Unit RunJittedClosure(ClosureUnit p_closure)
+        {
+            upValues.PushEnv();
+            foreach (UpValueUnit u in p_closure.UpValues)
+                upValues.Add(u);
+            jitDepth++;
+            Unit result = p_closure.Function.Jitted(this);
+            jitDepth--;
+            upValues.PopEnv();
+            return result;
+        }
+
+        public Unit JitUpvalue(int p_index)
+        {
+            if (parallelVM == true)
+            {
+                UpValueUnit locked = upValues.GetAt(p_index);
+                lock (locked)
+                    return locked.UpValue;
+            }
+            return upValues.GetAt(p_index).UpValue;
+        }
+
+        // ASSIGN_UPVALUE; like the interpreter, the assigned value (not the
+        // result of a compound operation) stays as the expression's value.
+        public Unit JitAssignUpvalue(int p_index, int p_op, Unit p_value)
+        {
+            UpValueUnit this_upValue = upValues.GetAt(p_index);
+            if (parallelVM == true)
+            {
+                lock (this_upValue)
+                    this_upValue.UpValue = UpvalueOp(this_upValue.UpValue, p_op, p_value);
+            }
+            else
+                this_upValue.UpValue = UpvalueOp(this_upValue.UpValue, p_op, p_value);
+            return p_value;
+        }
+
+        static Unit UpvalueOp(Unit p_old, int p_op, Unit p_value)
+        {
+            switch (p_op)
+            {
+                case ASSIGN: return p_value;
+                case ADDITION_ASSIGN: return p_old + p_value;
+                case SUBTRACTION_ASSIGN: return p_old - p_value;
+                case MULTIPLICATION_ASSIGN: return p_old * p_value;
+                case DIVISION_ASSIGN: return p_old / p_value;
+                default: throw Exceptions.unknown_operator;
+            }
+        }
+
         void ArgumentCountError(FunctionUnit p_function, int p_argc)
         {
             ArgumentCountError("Function " + p_function.Name, p_function.Arity, p_argc);
@@ -640,6 +697,17 @@ namespace lightningVM
                 jitDepth--;
                 return result;
             }
+            if (p_callable.heapUnitValue is ClosureUnit c && c.Function.Direct1 != null && jitDepth < Jit.MaxDepth)
+            {
+                upValues.PushEnv();
+                foreach (UpValueUnit u in c.UpValues)
+                    upValues.Add(u);
+                jitDepth++;
+                Unit result = c.Function.Direct1(this, p_a0);
+                jitDepth--;
+                upValues.PopEnv();
+                return result;
+            }
             stack.Push(p_a0);
             stack.Push(p_callable);
             return JitCall(1);
@@ -651,6 +719,17 @@ namespace lightningVM
                 jitDepth++;
                 Unit result = f.Direct2(this, p_a0, p_a1);
                 jitDepth--;
+                return result;
+            }
+            if (p_callable.heapUnitValue is ClosureUnit c && c.Function.Direct2 != null && jitDepth < Jit.MaxDepth)
+            {
+                upValues.PushEnv();
+                foreach (UpValueUnit u in c.UpValues)
+                    upValues.Add(u);
+                jitDepth++;
+                Unit result = c.Function.Direct2(this, p_a0, p_a1);
+                jitDepth--;
+                upValues.PopEnv();
                 return result;
             }
             stack.Push(p_a1);
@@ -665,6 +744,17 @@ namespace lightningVM
                 jitDepth++;
                 Unit result = f.Direct3(this, p_a0, p_a1, p_a2);
                 jitDepth--;
+                return result;
+            }
+            if (p_callable.heapUnitValue is ClosureUnit c && c.Function.Direct3 != null && jitDepth < Jit.MaxDepth)
+            {
+                upValues.PushEnv();
+                foreach (UpValueUnit u in c.UpValues)
+                    upValues.Add(u);
+                jitDepth++;
+                Unit result = c.Function.Direct3(this, p_a0, p_a1, p_a2);
+                jitDepth--;
+                upValues.PopEnv();
                 return result;
             }
             stack.Push(p_a2);
@@ -1522,6 +1612,13 @@ namespace lightningVM
                                 ClosureUnit this_closure = (ClosureUnit)this_callable.heapUnitValue;
                                 if (instruction.opA != this_closure.Function.Arity && instruction.opA != ChunkText.CallArgsUnknown)
                                     ArgumentCountError(this_closure.Function, instruction.opA);
+
+                                FunctionUnit closure_func = this_closure.Function;
+                                if (Jit.Enabled && jitDepth < Jit.MaxDepth && (closure_func.Jitted != null || Jit.Warm(closure_func)))
+                                {
+                                    stack.Push(RunJittedClosure(this_closure));
+                                    break;
+                                }
 
                                 upValues.PushEnv();
 

@@ -1,0 +1,114 @@
+// Closures chamadas muitas vezes, para que o JIT (LIGHTNING_JIT=1) compile
+// os corpos delas. Sem o JIT o resultado tem que ser o mesmo.
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var assert_not = assert_counter.assert_not
+
+function contador() {
+    var n = 0
+    function inc(passo) {
+        n = n + passo
+        return n
+    }
+    return inc
+}
+
+// duas closures do mesmo molde guardam valores separados
+var a = contador()
+var b = contador()
+var i = 0
+while (i < 50) {
+    a(1)
+    b(2)
+    i = i + 1
+}
+assert(a(0), 50, "closure a guarda o seu n")
+assert(b(0), 100, "closure b guarda o seu n")
+
+// atribuições compostas no upvalue
+function acumulador() {
+    var soma = 1
+    function passo(x) {
+        soma += x
+        soma *= 2
+        soma -= 1
+        return soma
+    }
+    return passo
+}
+var p = acumulador()
+var esperado = 1
+i = 0
+while (i < 20) {
+    esperado = (esperado + 3) * 2 - 1
+    assert(p(3), esperado, "atribuição composta no upvalue, passo " .. i)
+    i = i + 1
+}
+
+// duas closures dividem o mesmo upvalue
+function par() {
+    var valor = 0
+    function poe(x) {
+        valor = x
+        return valor
+    }
+    function le() {
+        return valor
+    }
+    var t = Table()
+    t.poe = poe
+    t.le = le
+    return t
+}
+var q = par()
+i = 0
+while (i < 10) {
+    q.poe(i * 7)
+    assert(q.le(), i * 7, "upvalue dividido, passo " .. i)
+    i = i + 1
+}
+
+// closure dentro de closure (upvalue encadeado)
+function externo() {
+    var base = 100
+    function meio() {
+        function dentro(x) {
+            base = base + x
+            return base
+        }
+        return dentro
+    }
+    return meio()
+}
+var d = externo()
+i = 0
+while (i < 10) {
+    d(1)
+    i = i + 1
+}
+assert(d(0), 110, "upvalue encadeado")
+
+// função compilada que chama uma closure no laço, com argumentos diretos
+function soma_com(f, n) {
+    var k = 0
+    var total = 0
+    while (k < n) {
+        total = total + f(k)
+        k = k + 1
+    }
+    return total
+}
+function multiplicador(m) {
+    function vezes(x) {
+        return x * m
+    }
+    return vezes
+}
+var tres = multiplicador(3)
+i = 0
+while (i < 5) {
+    assert(soma_com(tres, 10), 135, "closure chamada por função, rodada " .. i)
+    i = i + 1
+}
+
+return assert_counter.get_error_counter()

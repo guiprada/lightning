@@ -21,9 +21,9 @@ namespace lightningVM
     // mirrors VM.Run), so a compiled function behaves like the interpreted
     // one; only error positions are lost.
     //
-    // Functions that create closures (DECLARE_FUNCTION), that are closures
-    // (upvalues) or that read variables outside their own envs are left to
-    // the interpreter. A function is compiled after Threshold interpreted
+    // Closure bodies are compiled too (upvalues are read from the env the
+    // call opens). Functions that create closures (DECLARE_FUNCTION) or read
+    // variables outside their own envs are left to the interpreter. A function is compiled after Threshold interpreted
     // calls; compiled code runs at most MaxDepth calls deep on the .NET stack,
     // deeper calls go back to the interpreter, whose call stack is its own.
     public static class Jit
@@ -174,12 +174,10 @@ namespace lightningVM
                         break;
                     case OpCode.RETURN:
                     case OpCode.CLOSE_FUNCTION:
+                    case OpCode.CLOSE_CLOSURE:
                         break;
                     case OpCode.DECLARE_FUNCTION:
                     case OpCode.DECLARE_GLOBAL:
-                    case OpCode.CLOSE_CLOSURE:
-                    case OpCode.LOAD_UPVALUE:
-                    case OpCode.ASSIGN_UPVALUE:
                     case OpCode.EXIT:
                         rejectReason = ins.opCode.ToString();
                         return null;
@@ -423,8 +421,13 @@ namespace lightningVM
                         pending.Clear();
                         break;
                     case OpCode.CLOSE_FUNCTION:
+                    case OpCode.CLOSE_CLOSURE:
                         pending.Clear();
                         code.Add(Expression.Return(ret, Op("Void")));
+                        break;
+                    case OpCode.LOAD_UPVALUE: Push(Call(vm, "JitUpvalue", Int(ins.opA))); break;
+                    case OpCode.ASSIGN_UPVALUE:
+                        Push(Call(vm, "JitAssignUpvalue", Int(ins.opA), Int(ins.opB), Pop()));
                         break;
                     case OpCode.ADD: Binary("Add"); break;
                     case OpCode.APPEND: Binary("Append"); break;

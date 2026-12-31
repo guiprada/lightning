@@ -313,5 +313,8 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   interpretador (benchmark: 253 para 81 ms).
 - 31/12: strings ganharam `to_lower()` e `to_upper()` (pedido do Gui), com
   acentos.
-- Próximo: closures no JIT, laços do corpo principal, IL direto e
-  especialização de tipos (ver `docs/jit.md`).
+- 31/12: o JIT compila closures (lê e escreve upvalues). Uma closure chamada
+  num laço dentro de uma função ficou 2,4 vezes mais rápida. Teste em
+  `linguagem/closures_jit.ltn`.
+- Próximo: laços do corpo principal, IL direto e especialização de tipos (ver
+  `docs/jit.md`).
