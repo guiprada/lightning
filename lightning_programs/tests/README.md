@@ -7,6 +7,9 @@ Rodar tudo (a partir da raiz do repositório):
 
 Rodar só uma parte: `./run_tests.sh tipos` ou `./run_tests.sh tabelas/map`.
 Listar sem rodar: `dotnet run --project lightning_test_runner -- --lista`.
+Rodar pelo bytecode compilado: `./run_tests.sh --compilado` compila cada teste
+para `.ltnc` e roda o arquivo, e confere que arquivos `.ltnc` estragados são
+recusados.
 
 Cada arquivo roda em um processo próprio do interpretador, a partir de
 `lightning_programs/`, com tempo limite de 60 s. Um arquivo que quebra não

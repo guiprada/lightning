@@ -65,8 +65,8 @@ pilha e de recursão testados, e um fuzzer simples do scanner/parser.
 
 Base comum para o compilador onboard, para o JIT e para os backends.
 
-- Formato `.ltnc` documentado (o branch claude/cool-feature já tinha um
-  começo; trago só o que não depende de const/mut).
+- Formato `.ltnc` documentado. Feito em 31/12 (ver Diário); `require` de
+  `.ltnc` ainda falta.
 - Um IR textual, legível e estável, entre o AST e o bytecode. É ele que outras
   linguagens vão gerar.
 
@@ -188,6 +188,23 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   cerca de 9% mais rápido; os outros benchmarks não mudaram de forma
   mensurável. Teste novo: `linguagem/literais_inteiros.ltn`, que dá o mesmo
   resultado antes e depois, inclusive nos erros de tipos misturados.
-- Próximo: Fase 4, o formato `.ltnc` e o IR. Na velocidade, o que ainda pesa é
-  o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as
-  chamadas de função.
+- 31/12: playground no navegador (.NET WebAssembly), publicado em /celeste no
+  site do Gui.
+- 31/12: formato `.ltnc` (Fase 4, primeira parte). `lightning_interpreter -c
+  prog.ltn [-o prog.ltnc]` salva o programa compilado, e
+  `lightning_interpreter prog.ltnc` roda sem scanner, parser ou compilador (o
+  arquivo é reconhecido pelo cabeçalho `LTNC`, não pela extensão). O layout
+  está comentado em `lightning/Chunk/ChunkFile.cs`: corpo principal, posições
+  no fonte, dados literais (números, strings, chars, funções e modelos de
+  closure, cada função com seu corpo) e nomes das globais. O arquivo guarda os
+  nomes das intrínsecas e tabelas do prelude, porque as globais começam por
+  elas; um `.ltnc` feito com outro prelude (outra versão, ou build sem Roslyn)
+  é recusado em vez de rodar com as globais trocadas. Arquivo cortado, de outra
+  versão do formato ou com endereço de dado fora do lugar também é recusado,
+  com mensagem e código de saída 1. `run_tests.sh --compilado` compila cada
+  teste para `.ltnc` e roda o arquivo: 48/48 passam com a mesma saída da
+  execução direta, mais 4 checagens do formato. O CI roda os dois modos.
+  Módulos carregados com `require` ainda são compilados do fonte.
+- Próximo: o IR textual da Fase 4, e `require` aceitar `.ltnc`. Na velocidade, o
+  que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
+  `CalculateEnvShift` e as chamadas de função.

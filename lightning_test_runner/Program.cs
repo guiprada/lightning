@@ -20,6 +20,8 @@
 //   --benchmarks               roda lightning_programs/benchmarks/*.ltn e mede o tempo
 //   --vezes <n>                quantas vezes rodar cada benchmark (padrão 5)
 //   --salvar                   junta o resultado em benchmarks/resultados.tsv
+//   --compilado                compila cada teste para .ltnc (-c) e roda o .ltnc,
+//                              e confere que arquivos .ltnc estragados são recusados
 // Filtros: partes do nome, como "tipos" ou "tabelas/map".
 
 using System;
@@ -45,6 +47,7 @@ namespace lightningTestRunner
         public string Reason;
         public string Output;
         public long Milliseconds;
+        public int ExitCode;
     }
 
     static class Program
@@ -61,6 +64,7 @@ namespace lightningTestRunner
             bool verbose = false;
             bool benchmarks = false;
             bool save = false;
+            bool compiled = false;
             int times = 5;
             List<string> filters = new List<string>();
 
@@ -94,6 +98,10 @@ namespace lightningTestRunner
                     case "--salvar":
                     case "--save":
                         save = true;
+                        break;
+                    case "--compilado":
+                    case "--compiled":
+                        compiled = true;
                         break;
                     default:
                         filters.Add(args[i].Replace('\\', '/'));
@@ -143,6 +151,13 @@ namespace lightningTestRunner
             }
 
             Console.WriteLine("Interpretador: " + interpreter);
+            string compiled_dir = null;
+            if (compiled)
+            {
+                compiled_dir = Path.Combine(Path.GetTempPath(), "lightning_ltnc_" + Environment.ProcessId);
+                Directory.CreateDirectory(compiled_dir);
+                Console.WriteLine("Modo compilado: cada teste vira .ltnc antes de rodar");
+            }
             Console.WriteLine(tests.Count + " testes\n");
 
             int failed = 0;
@@ -157,7 +172,9 @@ namespace lightningTestRunner
                     current_category = category;
                 }
 
-                Outcome o = Run(interpreter, programs_dir, t, timeout_seconds);
+                Outcome o = compiled_dir == null
+                    ? Run(interpreter, programs_dir, t, timeout_seconds)
+                    : RunCompiled(interpreter, programs_dir, t, timeout_seconds, compiled_dir);
                 total_ms += o.Milliseconds;
                 string short_name = t.Name.Substring(category.Length + 1);
                 if (o.Passed)
@@ -174,9 +191,115 @@ namespace lightningTestRunner
                         Console.WriteLine("          | " + line);
             }
 
+            int checks = 0;
+            if (compiled_dir != null)
+            {
+                Console.WriteLine("formato .ltnc");
+                foreach ((string name, bool passed, string reason) in CheckDamagedFiles(interpreter, programs_dir, compiled_dir, timeout_seconds))
+                {
+                    checks++;
+                    if (passed)
+                        Console.WriteLine($"  ok      {name}");
+                    else
+                    {
+                        failed++;
+                        Console.WriteLine($"  FALHOU  {name}: {reason}");
+                    }
+                }
+                try { Directory.Delete(compiled_dir, true); } catch { }
+            }
+
             Console.WriteLine();
-            Console.WriteLine($"{tests.Count - failed} passaram, {failed} falharam ({total_ms} ms)");
+            Console.WriteLine($"{tests.Count + checks - failed} passaram, {failed} falharam ({total_ms} ms)");
             return failed == 0 ? 0 : 1;
+        }
+
+        // Compiles the test to a .ltnc file, then runs the file. A test in
+        // erros/ may stop at compile time: then the compiler's output is what
+        // must hold the expected text.
+        static Outcome RunCompiled(string interpreter, string programs_dir, TestCase t, int timeout_seconds, string compiled_dir)
+        {
+            string output_path = Path.Combine(compiled_dir, t.Name.Replace('/', '_') + ".ltnc");
+            Outcome c = Run(interpreter, programs_dir, t, timeout_seconds, new[] { "-c", t.Path, "-o", output_path });
+            if (c.ExitCode != 0 || !File.Exists(output_path))
+            {
+                if (t.ExpectsError && !string.IsNullOrEmpty(t.Expected) && c.Output.Contains(t.Expected) && c.ExitCode != 0)
+                    return new Outcome { Passed = true, Output = c.Output, Milliseconds = c.Milliseconds };
+                return new Outcome { Passed = false, Reason = "não compilou para .ltnc (código " + c.ExitCode + ")", Output = c.Output, Milliseconds = c.Milliseconds };
+            }
+            TestCase run = new TestCase { Path = output_path, Name = t.Name, ExpectsError = t.ExpectsError, Expected = t.Expected };
+            Outcome o = Run(interpreter, programs_dir, run, timeout_seconds);
+            o.Milliseconds += c.Milliseconds;
+            return o;
+        }
+
+        // A .ltnc file that is cut short, from another format version or with
+        // a data address out of range must be refused with a message, never run.
+        static List<(string, bool, string)> CheckDamagedFiles(string interpreter, string programs_dir, string compiled_dir, int timeout_seconds)
+        {
+            List<(string, bool, string)> results = new List<(string, bool, string)>();
+            string source = Path.Combine(compiled_dir, "formato.ltn");
+            File.WriteAllText(source, "var x = \"ola\"\nfunction f(a) { return a + 1 }\nreturn f(1) - 2\n");
+            string good = Path.Combine(compiled_dir, "formato.ltnc");
+            Outcome c = Run(interpreter, programs_dir, new TestCase { Path = source, Name = "formato" }, timeout_seconds, new[] { "-c", source, "-o", good });
+            if (c.ExitCode != 0 || !File.Exists(good))
+            {
+                results.Add(("compilar o exemplo", false, "o compilador falhou: " + string.Join(" / ", Interesting(c.Output))));
+                return results;
+            }
+            byte[] bytes = File.ReadAllBytes(good);
+            results.Add(Expect(interpreter, programs_dir, compiled_dir, timeout_seconds, "arquivo inteiro roda", bytes, null));
+
+            byte[] truncated = bytes.Take(bytes.Length / 2).ToArray();
+            results.Add(Expect(interpreter, programs_dir, compiled_dir, timeout_seconds, "arquivo cortado é recusado", truncated, "Compiled file is truncated"));
+
+            byte[] version = (byte[])bytes.Clone();
+            version[4] = 0xFF;
+            results.Add(Expect(interpreter, programs_dir, compiled_dir, timeout_seconds, "outra versão do formato é recusada", version, "format version"));
+
+            // The main body ends the file: 8 bytes per instruction, then 8 per
+            // position. Point the first LOAD_DATA of main past the data.
+            results.Add(ExpectBadAddress(interpreter, programs_dir, compiled_dir, timeout_seconds, bytes));
+            return results;
+        }
+
+        static (string, bool, string) ExpectBadAddress(string interpreter, string programs_dir, string compiled_dir, int timeout_seconds, byte[] bytes)
+        {
+            const string name = "endereço de dado fora do lugar é recusado";
+            // Search backwards for the main body's instruction count n such that
+            // 4 + 16 n bytes reach exactly the end of the file.
+            for (int n = 1; n < 100000; n++)
+            {
+                int start = bytes.Length - 16 * n - 4;
+                if (start < 0) break;
+                if (BitConverter.ToUInt32(bytes, start) != (uint)n) continue;
+                for (int i = 0; i < n; i++)
+                {
+                    int at = start + 4 + 8 * i;
+                    if (BitConverter.ToUInt16(bytes, at) == 0) // LOAD_DATA
+                    {
+                        byte[] copy = (byte[])bytes.Clone();
+                        copy[at + 2] = 0xFF;
+                        copy[at + 3] = 0xFF;
+                        return Expect(interpreter, programs_dir, compiled_dir, timeout_seconds, name, copy, "points past the data");
+                    }
+                }
+            }
+            return (name, false, "não achei um LOAD_DATA no corpo principal do exemplo");
+        }
+
+        static (string, bool, string) Expect(string interpreter, string programs_dir, string compiled_dir, int timeout_seconds, string name, byte[] bytes, string expected)
+        {
+            string path = Path.Combine(compiled_dir, "caso.ltnc");
+            File.WriteAllBytes(path, bytes);
+            Outcome o = Run(interpreter, programs_dir, new TestCase { Path = path, Name = name }, timeout_seconds);
+            if (expected == null)
+                return o.Passed ? (name, true, null) : (name, false, o.Reason);
+            if (o.ExitCode == 0)
+                return (name, false, "devia recusar com \"" + expected + "\", mas rodou");
+            if (!o.Output.Contains(expected))
+                return (name, false, "devia recusar com \"" + expected + "\": " + string.Join(" / ", Interesting(o.Output)));
+            return (name, true, null);
         }
 
         static string FindProgramsDir()
@@ -240,7 +363,7 @@ namespace lightningTestRunner
             return tests;
         }
 
-        static Outcome Run(string interpreter, string programs_dir, TestCase t, int timeout_seconds)
+        static Outcome Run(string interpreter, string programs_dir, TestCase t, int timeout_seconds, string[] arguments = null)
         {
             ProcessStartInfo info;
             if (interpreter.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -252,7 +375,10 @@ namespace lightningTestRunner
             {
                 info = new ProcessStartInfo(interpreter);
             }
-            info.ArgumentList.Add(t.Path);
+            if (arguments != null)
+                foreach (string argument in arguments) info.ArgumentList.Add(argument);
+            else
+                info.ArgumentList.Add(t.Path);
             info.WorkingDirectory = programs_dir;
             info.RedirectStandardOutput = true;
             info.RedirectStandardError = true;
@@ -270,13 +396,15 @@ namespace lightningTestRunner
             if (!finished)
             {
                 try { p.Kill(true); } catch { }
-                return new Outcome { Passed = false, Reason = $"passou do tempo limite de {timeout_seconds} s", Output = output.ToString(), Milliseconds = watch.ElapsedMilliseconds };
+                return new Outcome { Passed = false, Reason = $"passou do tempo limite de {timeout_seconds} s", Output = output.ToString(), Milliseconds = watch.ElapsedMilliseconds, ExitCode = -1 };
             }
             p.WaitForExit();
             watch.Stop();
 
             string text = output.ToString();
-            Outcome o = new Outcome { Output = text, Milliseconds = watch.ElapsedMilliseconds };
+            Outcome o = new Outcome { Output = text, Milliseconds = watch.ElapsedMilliseconds, ExitCode = p.ExitCode };
+            if (arguments != null)
+                return o;
             string returned = text.Split('\n').Select(l => l.TrimEnd('\r')).FirstOrDefault(l => l.StartsWith("Program returned"));
 
             if (t.ExpectsError)

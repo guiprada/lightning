@@ -15,6 +15,8 @@ namespace lightningChunk
     {
         int line;
         int column;
+        public int Line { get { return line; } }
+        public int Column { get { return column; } }
         public PositionData(int p_line, int p_column)
         {
             line = p_line;
@@ -263,6 +265,25 @@ namespace lightningChunk
             Prelude = p_prelude;
             ModuleName = p_moduleName;
         }
+
+        // Used by ChunkFile when loading a compiled .ltnc file.
+        internal Chunk(
+            string p_moduleName,
+            Library p_prelude,
+            List<Instruction> p_program,
+            ChunkPosition p_positions,
+            List<Unit> p_data,
+            Dictionary<string, Operand> p_globals)
+        {
+            program = p_program;
+            chunkPosition = p_positions;
+            data = p_data;
+            globalVariablesAddresses = p_globals;
+            Prelude = p_prelude;
+            ModuleName = p_moduleName;
+        }
+
+        internal Dictionary<string, Operand> GlobalVariablesAddresses { get { return globalVariablesAddresses; } }
 
         public void PrintToFile(string p_path, bool p_append = false)
         {

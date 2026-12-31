@@ -18,3 +18,5 @@ jobs:
         run: dotnet restore --configfile lightning/nuget.config lightning_interpreter/lightning_interpreter.csproj
       - name: Testes
         run: ./run_tests.sh
+      - name: Testes com .ltnc
+        run: dotnet run --project lightning_test_runner -c Release -- --compilado
