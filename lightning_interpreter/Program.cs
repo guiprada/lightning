@@ -86,94 +86,28 @@ namespace interpreter
                     return null;
                 }
             }
-            if (input.StartsWith("#lang "))
+            if (LangCompiler.IsLang(input))
                 return CompileLang(path, lightningPath.ModuleName(path));
             return Compile(input, lightningPath.ModuleName(path));
         }
 
-        // A source that starts with "#lang name" is compiled by the compiler
-        // written in Celeste (lightning_programs/compilador), which hands it
-        // to the reader registered for that language and returns the IR.
         static Chunk CompileLang(string path, string name)
         {
-            string home = FindCompilerHome(path);
+            string home = LangCompiler.FindHome(Directory.GetCurrentDirectory(),
+                Path.GetDirectoryName(Path.GetFullPath(path)), AppContext.BaseDirectory);
             if (home == null)
             {
                 Console.WriteLine("Compiler Error!");
                 Console.WriteLine("  - #lang needs compilador/compilador.ltn: run from lightning_programs or set LIGHTNING_HOME to it");
                 return null;
             }
-            string full = Path.GetFullPath(path).Replace('\\', '/');
-            string driver =
-                "var compilador = require(\"compilador/compilador.ltn\")\n" +
-                "var r = compilador.compilar(file.load(" + ChunkText.Quote(full) + "):unwrap(), " + ChunkText.Quote(name) + ")\n" +
-                "if (r:is_error()) { return \"!\" .. r:get_error() }\n" +
-                "return r:unwrap()\n";
-            string old = Directory.GetCurrentDirectory();
-            ResultUnit result;
-            try
-            {
-                Directory.SetCurrentDirectory(home);
-                Chunk driver_chunk = Compile(driver, "lang");
-                if (driver_chunk == null)
-                    return null;
-                result = new VM(driver_chunk).ProtectedRun();
-            }
-            finally
-            {
-                Directory.SetCurrentDirectory(old);
-            }
-            if (!result.HasValue || result.Value.UnitType != UnitType.String)
+            Chunk chunk = LangCompiler.Compile(path, name, home, out string error);
+            if (chunk == null)
             {
                 Console.WriteLine("Compiler Error!");
-                Console.WriteLine("  - " + (result.E != null ? result.E.Message : "the compiler returned no IR"));
-                return null;
+                Console.WriteLine("  - " + error);
             }
-            string ir = ((StringUnit)result.Value.heapUnitValue).content;
-            if (ir.StartsWith("!"))
-            {
-                Console.WriteLine("Compiler Error!");
-                Console.WriteLine("  - " + ir.Substring(1));
-                return null;
-            }
-            try
-            {
-                return ChunkText.Read(ir, Prelude.GetPrelude());
-            }
-            catch (FormatException e)
-            {
-                Console.WriteLine("IR Error!");
-                Console.WriteLine("  - " + e.Message);
-                return null;
-            }
-        }
-
-        // LIGHTNING_HOME, or the first folder holding compilador/compilador.ltn
-        // found going up from the current folder, the file's folder and the
-        // interpreter's folder (also looking into lightning_programs/).
-        static string FindCompilerHome(string path)
-        {
-            string marker = Path.Combine("compilador", "compilador.ltn");
-            string env = Environment.GetEnvironmentVariable("LIGHTNING_HOME");
-            if (env != null && File.Exists(Path.Combine(env, marker)))
-                return Path.GetFullPath(env);
-            string[] starts = {
-                Directory.GetCurrentDirectory(),
-                Path.GetDirectoryName(Path.GetFullPath(path)),
-                AppContext.BaseDirectory
-            };
-            foreach (string start in starts)
-            {
-                for (DirectoryInfo d = new DirectoryInfo(start); d != null; d = d.Parent)
-                {
-                    if (File.Exists(Path.Combine(d.FullName, marker)))
-                        return d.FullName;
-                    string programs = Path.Combine(d.FullName, "lightning_programs");
-                    if (File.Exists(Path.Combine(programs, marker)))
-                        return programs;
-                }
-            }
-            return null;
+            return chunk;
         }
 
         static int RunFile(string path)

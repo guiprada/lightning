@@ -54,10 +54,33 @@ def examples():
             ex.append({'group': label, 'title': pretty(f[:-4]), 'kind': kind, 'src': src})
     return ex
 
+def tour():
+    """The lessons in tour/NN_name.md: a '# Title' line, a '<!-- grupo: X -->'
+    line, text, one ```celeste block (the program) and more text."""
+    out = []
+    d = os.path.join(HERE, 'tour')
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.md'):
+            continue
+        text = read(os.path.join(d, f))
+        title = re.match(r'# (.*)\n', text).group(1)
+        grupo = re.search(r'<!-- grupo: (.*?) -->', text).group(1)
+        m = re.search(r'```celeste\n(.*?)\n```\n?', text, re.S)
+        before = re.sub(r'^# .*\n|<!--.*?-->\n?', '', text[:m.start()])
+        after = text[m.end():]
+        out.append({'title': title, 'group': grupo, 'code': m.group(1),
+                    'html': md(before) + (md(after) if after.strip() else '')})
+    return out
+
 def modules():
     mods = {}
     for m in ('assert.ltn', 'assert_counter.ltn'):
         mods[m] = read(os.path.join(PROGRAMS, m))
+    # the compiler written in Celeste, for #lang celeste and #lang lisp
+    for d in ('compilador', 'linguagens'):
+        for f in sorted(os.listdir(os.path.join(PROGRAMS, d))):
+            if f.endswith('.ltn') and not f.startswith('etapa'):
+                mods[d + '/' + f] = read(os.path.join(PROGRAMS, d, f))
     apoio = os.path.join(PROGRAMS, 'tests', 'apoio')
     for f in sorted(os.listdir(apoio)):
         if f.endswith('.ltn'):
@@ -79,7 +102,8 @@ def main():
     data = json.dumps(examples(), ensure_ascii=False).replace('</', '<\\/')
     page = (page.replace('@@LANG@@', md(read(os.path.join(HERE, 'linguagem.md'))))
                 .replace('@@GRAMMAR@@', html.escape(read(os.path.join(ROOT, 'grammar.ebnf'))))
-                .replace('@@EXAMPLES@@', data))
+                .replace('@@EXAMPLES@@', data)
+                .replace('@@TOUR@@', json.dumps(tour(), ensure_ascii=False).replace('</', '<\\/')))
     open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8').write(page)
     json.dump(modules(), open(os.path.join(OUT, 'modulos.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     for f in ('app.js', 'worker.js'):

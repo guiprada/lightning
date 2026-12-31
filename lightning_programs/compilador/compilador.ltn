@@ -115,7 +115,9 @@ compilador.sem_posicoes = function(texto) {
 	return saida .. corta_posicao(linha)
 }
 
-// a Lisp de linguagens/lisp.ltn vem registrada
+// "#lang celeste" é a própria Celeste, pelo compilador em Celeste (o caminho
+// para usar macros num arquivo); a Lisp de linguagens/lisp.ltn vem registrada
+compilador.registrar("celeste", [ler: compilador.arvore])
 compilador.registrar("lisp", require("linguagens/lisp.ltn"))
 
 return compilador

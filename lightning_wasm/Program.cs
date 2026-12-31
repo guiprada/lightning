@@ -36,6 +36,16 @@ public static partial class Playground
         try
         {
             string name = "playground";
+            if (LangCompiler.IsLang(p_source))
+            {
+                // the compiler written in Celeste is among the modules
+                // (compilador/, linguagens/) that the page adds at start
+                File.WriteAllText("playground_lang.ltn", p_source);
+                Chunk lang_chunk = LangCompiler.Compile("playground_lang.ltn", name, Directory.GetCurrentDirectory(), out string error);
+                if (lang_chunk == null)
+                    return Finish(output, "@@erro Compiler Error! " + error, null);
+                return RunChunk(output, lang_chunk);
+            }
             Scanner scanner = new Scanner(p_source, name);
             List<Token> tokens = scanner.Tokens;
             if (!scanner.HasScanned)
@@ -51,13 +61,7 @@ public static partial class Playground
             if (!chunker.HasChunked)
                 return Finish(output, "@@erro Compiler Error!", chunker.Errors);
 
-            VM vm = new VM(chunk);
-            ResultUnit result = vm.ProtectedRun();
-            if (result.HasValue)
-                return Finish(output, "@@ok " + result.Value, null);
-            if (result.E != null)
-                return Finish(output, "@@erro " + result.E.Message, null);
-            return Finish(output, "@@ok (void)", null);
+            return RunChunk(output, chunk);
         }
         catch (Exception e)
         {
@@ -68,6 +72,17 @@ public static partial class Playground
             Console.SetOut(previous);
             Prelude.OutputWriter = null;
         }
+    }
+
+    static string RunChunk(StringWriter p_output, Chunk p_chunk)
+    {
+        VM vm = new VM(p_chunk);
+        ResultUnit result = vm.ProtectedRun();
+        if (result.HasValue)
+            return Finish(p_output, "@@ok " + result.Value, null);
+        if (result.E != null)
+            return Finish(p_output, "@@erro " + result.E.Message, null);
+        return Finish(p_output, "@@ok (void)", null);
     }
 
     static string Finish(StringWriter p_output, string p_status, List<string> p_errors)
