@@ -11,9 +11,9 @@ Métodos de string se chamam com dois-pontos: `s:length()`, `s:slice(i, j)`
 ```celeste
 var s = "Celeste"
 write_line(s .. " tem " .. s:length() .. " letras")
-write_line(s:slice(0, 3))
+write_line("As tres primeiras letras sao '" .. s:slice(0, 3) .. "'")
 write_line(s:char_at(0))
-write_line(s:contains("lest"))
+write_line(s .. " contem 'lest': " .. s:contains("lest"))
 write_line('x' .. 'y')
 
 // #...# é uma string crua: as aspas dentro dela não precisam de barra
