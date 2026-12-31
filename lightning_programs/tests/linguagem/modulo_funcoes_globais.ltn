@@ -1,0 +1,12 @@
+// Funções de um módulo que chamam outras funções globais do mesmo módulo.
+// Antes, só as funções guardadas em tabelas eram realocadas ao importar, e uma
+// função global chamada por elas lia os dados do programa que importou.
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var m = require("tests/apoio/modulo_funcoes.ltn")
+
+assert(m.vogais("celeste"), 3, "funcao global do modulo com literais e recursao")
+assert(m.vogais("xyz"), 0, "sem vogais")
+assert(m.saudacao("Gui"), "[ola, Gui]", "funcao local dentro de funcao do modulo")
+
+return assert_counter.get_error_counter()

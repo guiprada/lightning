@@ -79,6 +79,10 @@ namespace lightningPrelude
             tables.Add("file", LightningFile.GetTableUnit());
 
             ////////////////////////////////////////////////////////////////////////////////////////////////////////////
+            //////////////////////////////////////////////////////////////////////////////////////////////////////// ir
+            tables.Add("ir", LightningIR.GetTableUnit());
+
+            ////////////////////////////////////////////////////////////////////////////////////////////////////////////
             ////////////////////////////////////////////////////////////////////////////////////////// Global Intrinsics
 
             List<IntrinsicUnit> functions = new List<IntrinsicUnit>();
@@ -552,7 +556,7 @@ namespace lightningPrelude
             return chunk;
         }
 
-        static ModuleUnit MakeModule(Unit this_value, string name, VM importing_vm, VM imported_vm)
+        internal static ModuleUnit MakeModule(Unit this_value, string name, VM importing_vm, VM imported_vm)
         {
             Dictionary<Operand, Operand> relocated_modules = new Dictionary<Operand, Operand>();
             foreach (ModuleUnit m in imported_vm.modules)
@@ -635,6 +639,11 @@ namespace lightningPrelude
         static void RelocateFunction(FunctionUnit function, RelocationInfo relocationInfo)
         {
             List<TableUnit> relocation_stack = new List<TableUnit>();
+            // Functions held in the module's globals that this function calls
+            // (helpers, recursion): they read the module's data too, so they
+            // are relocated as well. Relocating a function twice changes
+            // nothing, because its LOAD_GLOBAL/LOAD_DATA are already rewritten.
+            List<Unit> function_stack = new List<Unit>();
             RelocateChunk(function, relocationInfo);
 
             for (Operand i = 0; i < relocationInfo.toBeRelocatedGlobals.Count; i++)
@@ -648,6 +657,8 @@ namespace lightningPrelude
 
                 if (new_value.UnitType == UnitType.Table)
                     relocation_stack.Add((TableUnit)new_value.heapUnitValue);
+                else if (new_value.UnitType == UnitType.Function || new_value.UnitType == UnitType.Closure)
+                    function_stack.Add(new_value);
             }
             relocationInfo.toBeRelocatedGlobals.Clear();
 
@@ -669,6 +680,13 @@ namespace lightningPrelude
             foreach (TableUnit v in relocation_stack)
             {
                 FindFunction(v, relocationInfo);
+            }
+            foreach (Unit v in function_stack)
+            {
+                if (v.UnitType == UnitType.Function)
+                    RelocateFunction((FunctionUnit)v.heapUnitValue, relocationInfo);
+                else
+                    RelocateClosure((ClosureUnit)v.heapUnitValue, relocationInfo);
             }
         }
 
@@ -779,7 +797,12 @@ namespace lightningPrelude
                     {
                         next.opC = (Operand)relocationInfo.importingVM.Data.Count;
                         relocationInfo.importingVM.Data.Add(this_value);
-                        RelocateChunk(((ClosureUnit)this_value.heapUnitValue).Function, relocationInfo);
+                        // a local function declared inside a module function
+                        // may be a plain function or a closure
+                        FunctionUnit declared = this_value.UnitType == UnitType.Closure
+                            ? ((ClosureUnit)this_value.heapUnitValue).Function
+                            : (FunctionUnit)this_value.heapUnitValue;
+                        RelocateChunk(declared, relocationInfo);
                     }
                 }
                 else if (next.opCode == OpCode.LOAD_IMPORTED_GLOBAL)

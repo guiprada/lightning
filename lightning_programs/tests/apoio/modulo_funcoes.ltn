@@ -1,0 +1,24 @@
+// Módulo cujas funções exportadas chamam funções globais do próprio módulo,
+// que usam literais (dados) do módulo, inclusive recursão e uma função local.
+function eh_vogal(c) {
+	return c == 'a' or c == 'e' or c == 'i' or c == 'o' or c == 'u'
+}
+
+function conta_vogais(s, i) {
+	if (i >= s:length()) { return 0 }
+	var resto = conta_vogais(s, i + 1)
+	if (eh_vogal(s:char_at(i))) { return resto + 1 }
+	return resto
+}
+
+function saudacao(nome) {
+	function moldura(texto) {
+		return "[" .. texto .. "]"
+	}
+	return moldura("ola, " .. nome)
+}
+
+var m = [:]
+m.vogais = function(s) { return conta_vogais(s, 0) }
+m.saudacao = saudacao
+return m
