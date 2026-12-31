@@ -225,8 +225,32 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   benchmarks e exemplos passam sem nenhum alarme falso. A profundidade da
   pilha fica de fora porque a aridade de `CALL` só é conhecida ao rodar.
   Testes novos: `erros/13` a `16` e `ir/funcoes.ltna`.
-- Próximo: começar a Fase 5, o compilador onboard gerando IR. Na velocidade, o que ainda pesa é o despacho de
+- 31/12: consertos achados no caminho. (1) Módulos: uma função exportada que
+  chamava outra função global do mesmo módulo fazia essa outra ler os
+  literais do programa que importou ("Index was out of range" ou valor
+  errado); uma função local dentro de função de módulo quebrava a relocação;
+  e num módulo que importa outro, carregado depois de outros módulos, os
+  índices de módulo eram remapeados duas vezes. Os três existem no main.
+  Testes: `linguagem/modulo_funcoes_globais.ltn` e
+  `linguagem/modulos_aninhados.ltn`. (2) As pilhas da VM tinham tamanho fixo
+  (30 chamadas, 90 valores) e estourar derrubava o interpretador; agora
+  crescem até 65536 chamadas e dão "Stack overflow!" (teste
+  `runtime/pilha_profunda.ltn`). (3) O compilador em C# não dava erro ao
+  chamar um nome ainda não declarado: emitia nada, e o programa seguia com a
+  pilha errada. Agora é "Variable: x not found!", como para variáveis.
+- 31/12: tabela `ir` no prelude (`ir.run`, `ir.of`, `ir.check`,
+  `ir.globals`) e `string:to_integer()`/`to_float()`.
+- 31/12: Fase 5, primeira parte: o compilador escrito em Celeste, em
+  `lightning_programs/compilador/` (léxico, parser e gerador de IR, cerca de
+  1500 linhas). Ele cobre a linguagem inteira que os testes usam: funções,
+  closures com upvalues encadeados, métodos, tabelas, listas, `for`,
+  `while`, operadores com superinstruções. Para 58 programas (testes,
+  benchmarks, exemplos e o próprio compilador) o IR sai igual ao do C#, tirando
+  as posições. Testes: `compilador/igual_ao_csharp.ltn` e
+  `compilador/roda.ltn`.
+- Próximo: bootstrap de verdade (o compilador em Celeste compilando a si
+  mesmo para `.ltna` e rodando a partir daí, com `require` de `.ltna`), depois
+  AST como dado e macros (Fase 5) e a primeira linguagem definida em Celeste
+  (Fase 6). Na velocidade, o que ainda pesa é o despacho de
   `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as chamadas de
-  função. Na velocidade, o
-  que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
-  `CalculateEnvShift` e as chamadas de função.
+  função.

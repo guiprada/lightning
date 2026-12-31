@@ -1,0 +1,166 @@
+// Léxico do compilador da Celeste escrito em Celeste.
+//
+// lexico.ler(fonte) devolve a lista de tokens, cada um uma tabela:
+//   [tipo: "numero", texto: "42", valor: 42, linha: 1, coluna: 5]
+// tipo é um destes: "numero", "string", "char", "nome", uma palavra
+// reservada ("var", "function", "if", ...) ou o próprio símbolo ("+", "==",
+// "(", ...). O último token é sempre [tipo: "fim"].
+//
+// Quebras de linha não viram token: o parser da Celeste já as ignora em quase
+// todo lugar (ver README.md desta pasta).
+
+var lexico = [:]
+
+var palavras = ["else", "false", "for", "function", "if", "return", "true", "var", "while", "and", "or", "xor"]
+
+function eh_palavra(texto) {
+	var i = 0
+	var achou = false
+	while (i < palavras:size()) {
+		if (palavras[i] == texto) {
+			achou = true
+		}
+		i = i + 1
+	}
+	return achou
+}
+
+function eh_digito(c) {
+	return c >= '0' and c <= '9'
+}
+
+function eh_letra(c) {
+	return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or c == '_'
+}
+
+// símbolos de dois caracteres, testados antes dos de um
+var duplos = ["==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "++", "--", ".."]
+var simples = "\\(){}[],;:.+-*/<>=!"
+
+// A barra invertida não pode ser escrita como char literal, nem no fim de uma
+// string, no léxico em C# da Celeste; \u005C é ela.
+var barra = "\u005C":char_at(0)
+
+// quebra: houve uma quebra de linha antes deste token. O parser em C# não
+// junta uma chamada, um índice ou um método com o que veio na linha de cima:
+// em f(1)<quebra>(2), o (2) não chama o resultado de f(1).
+var quebra = false
+
+function token(tipo, texto, valor, linha, coluna) {
+	var t = [tipo: tipo, texto: texto, valor: valor, linha: linha, coluna: coluna, quebra: quebra]
+	quebra = false
+	return t
+}
+
+lexico.ler = function(fonte) {
+	var tokens = []
+	quebra = false
+	var n = fonte:length()
+	var i = 0
+	var linha = 1
+	var inicio_linha = 0
+	while (i < n) {
+		var c = fonte:char_at(i)
+		var coluna = i - inicio_linha
+		if (c == ' ' or c == '\t' or c == '\r') {
+			i = i + 1
+		} else if (c == '\n') {
+			i = i + 1
+			linha = linha + 1
+			inicio_linha = i
+			quebra = true
+		} else if (c == '/' and i + 1 < n and fonte:char_at(i + 1) == '/') {
+			while (i < n and fonte:char_at(i) != '\n') {
+				i = i + 1
+			}
+		} else if (eh_digito(c)) {
+			var comeco = i
+			while (i < n and eh_digito(fonte:char_at(i))) {
+				i = i + 1
+			}
+			var real = false
+			if (i + 1 < n and fonte:char_at(i) == '.' and eh_digito(fonte:char_at(i + 1))) {
+				real = true
+				i = i + 1
+				while (i < n and eh_digito(fonte:char_at(i))) {
+					i = i + 1
+				}
+			}
+			var texto = fonte:slice(comeco, i)
+			if (real) {
+				tokens:push(token("numero", texto, texto:to_float(), linha, coluna))
+			} else {
+				tokens:push(token("numero", texto, texto:to_integer(), linha, coluna))
+			}
+		} else if (eh_letra(c)) {
+			var comeco = i
+			while (i < n and (eh_letra(fonte:char_at(i)) or eh_digito(fonte:char_at(i)))) {
+				i = i + 1
+			}
+			var texto = fonte:slice(comeco, i)
+			if (eh_palavra(texto)) {
+				tokens:push(token(texto, texto, texto, linha, coluna))
+			} else {
+				tokens:push(token("nome", texto, texto, linha, coluna))
+			}
+		} else if (c == '"' or c == '#' or c == '\'') {
+			// Como o léxico em C#: o texto vai até o terminador (\" ou \# ou
+			// \' escapam o terminador) e depois passa por unescape, o mesmo
+			// Regex.Unescape do C#. "..." e #...# são strings; '...' é um char.
+			var j = i + 1
+			while (j < n and fonte:char_at(j) != c) {
+				if (fonte:char_at(j) == '\n') {
+					linha = linha + 1
+					inicio_linha = j + 1
+				} else if (fonte:char_at(j) == barra and j + 1 < n and fonte:char_at(j + 1) == c) {
+					j = j + 1
+				}
+				j = j + 1
+			}
+			if (j >= n) {
+				return ResultError("linha " .. linha .. ": string sem fechar")
+			}
+			var valor = fonte:slice(i + 1, j):unescape()
+			if (c == '\'') {
+				if (valor:length() != 1) {
+					return ResultError("linha " .. linha .. ": um char tem um caractere só")
+				}
+				var letra = valor:char_at(0)
+				tokens:push(token("char", valor, letra, linha, coluna))
+			} else {
+				tokens:push(token("string", valor, valor, linha, coluna))
+			}
+			i = j + 1
+		} else {
+			var achou = false
+			if (i + 1 < n) {
+				var dois = fonte:slice(i, i + 2)
+				var k = 0
+				while (k < duplos:size() and !achou) {
+					if (duplos[k] == dois) {
+						achou = true
+						tokens:push(token(dois, dois, dois, linha, coluna))
+						i = i + 2
+					}
+					k = k + 1
+				}
+			}
+			if (!achou) {
+				if (simples:contains_char(c)) {
+					var um = to_string(c)
+					if (c == barra) {
+						um = "function"
+					}
+					tokens:push(token(um, to_string(c), um, linha, coluna))
+					i = i + 1
+				} else {
+					return ResultError("linha " .. linha .. ": caractere inesperado " .. c)
+				}
+			}
+		}
+	}
+	tokens:push(token("fim", "", "", linha, n - inicio_linha))
+	return ResultValue(tokens)
+}
+
+return lexico

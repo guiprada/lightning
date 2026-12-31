@@ -1,0 +1,56 @@
+# Compilador da Celeste escrito em Celeste
+
+Fase 5 do roadmap (`docs/roadmap-claude.md`). Lê código Celeste e gera o IR em
+texto (`.ltna`, descrito em `docs/ir.md`), que a VM roda com `ir.run`.
+
+    var compilador = require("compilador/compilador.ltn")
+    var r = compilador.compilar(fonte, "nome.do.modulo")   // Result com o IR
+    var valor = ir.run(r:unwrap())                          // roda
+    compilador.rodar(fonte, "m")                            // as duas coisas
+
+Para o mesmo fonte e o mesmo nome de módulo, o IR sai igual ao do compilador
+em C# (`ir.of(fonte)`), tirando as posições `@linha:coluna`. O teste
+`tests/compilador/igual_ao_csharp.ltn` confere isso em 58 programas: os testes,
+os benchmarks, os exemplos do playground e os quatro arquivos deste compilador.
+
+## Arquivos
+
+| Arquivo | O que faz |
+|---|---|
+| `lexico.ltn` | texto → lista de tokens `[tipo, texto, valor, linha, coluna, quebra]` |
+| `sintaxe.ltn` | tokens → árvore (tabelas com `tipo`, `linha`, `coluna`) |
+| `gerador.ltn` | árvore → IR, seguindo `lightning/Compiler/Compiler.cs` |
+| `compilador.ltn` | junta os três; `compilar`, `rodar` e `sem_posicoes` |
+
+## A árvore
+
+Todo nó tem `tipo`, `linha` e `coluna`. Campos que podem faltar guardam
+`false` (e o gerador pergunta `type(x) == "Boolean"`, porque comparar uma
+tabela com `false` é erro na Celeste).
+
+- Comandos: `var` (nome, valor), `funcao` (nome, parametros, corpo),
+  `funcao_membro` (alvo, parametros, corpo), `if` (cond, entao, senao),
+  `while` (cond, corpo), `for` (inicial, cond, final, corpo), `return` (expr),
+  `bloco` (comandos), `expr` (expr).
+- Expressões: `literal` (classe: int, float, string, char, true, false; valor),
+  `binario` e `logico` (op, esq, dir), `unario` (op, dir), `grupo` (expr),
+  `variavel` (nome, anonima, indices), `chamada` (variavel, chamadas),
+  `atribuicao` (alvo, valor, modo 0..4), `tabela` (pares), `lista` (itens),
+  `funcao_expr` (parametros, corpo).
+- Um índice é `[modo: "ponto"|"colchete"|"metodo", nome, expr]`.
+
+## O que difere do C#
+
+- Quebras de linha: o parser em C# trata `NEW_LINE` como token. Este léxico
+  só marca `quebra` no token seguinte, e o parser não junta `(`, `[`, `.` ou
+  `:` com a linha de cima, que é onde o C# se importa. Um programa que quebra
+  a linha antes de um operador binário (`a` na linha de cima, `+ b` embaixo)
+  é aceito aqui e recusado lá.
+- As mensagens dos erros de sintaxe são outras (em português); os erros do
+  gerador usam as mesmas frases do C# ("Variable: x not found!").
+
+## Como a Celeste obriga a escrever
+
+O compilador em C# só aceita um nome já declarado. Funções que se chamam em
+ciclo são declaradas antes como variáveis (`var expressao = false`) e
+recebem a função depois (`expressao = function() { ... }`).

@@ -1,0 +1,30 @@
+// Programas compilados pelo compilador em Celeste e rodados pela VM (ir.run).
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var compilador = require("compilador/compilador.ltn")
+
+function roda(fonte) {
+	var r = compilador.rodar(fonte, "teste")
+	if (r:is_error()) { return "erro: " .. r:get_error() }
+	return r:unwrap()
+}
+
+assert(roda("return 1 + 2 * 3"), 7, "precedencia")
+assert(roda("var s = 0\nfor (var i = 1; i <= 10; i++) { s += i }\nreturn s"), 55, "for e +=")
+assert(roda("function fib(n) {\n if (n < 2) { return n }\n return fib(n - 1) + fib(n - 2)\n}\nreturn fib(15)"), 610, "recursao")
+assert(roda("var t = [nome: \"Ana\", idade: 30]\nt.idade += 1\nreturn t.nome .. \" \" .. t.idade"), "Ana 31", "tabela")
+assert(roda("var l = [3, 1, 2]\nl:push(9)\nreturn l:size() * 10 + l[3]"), 49, "lista e metodo")
+assert(roda("function conta() {\n var n = 0\n return \\{ n = n + 1\n return n }\n}\nvar c = conta()\nc()\nc()\nreturn c()"), 3, "closure")
+assert(roda("var x = 5\nif (x > 3 and !(x == 4)) { return \"sim\" } else { return \"nao\" }"), "sim", "if e logica")
+assert(roda("var i = 0\nwhile (i < 100) { i = i + 7 }\nreturn i"), 105, "while")
+assert(roda("return \"abc\":length() + [1, 2]:size()"), 5, "metodo anonimo")
+assert(roda("return -3 + 10"), 7, "menos unario")
+
+// erros de compilação com a mesma mensagem do C#
+var e = compilador.compilar("return x + 1", "teste")
+assert(e:is_error(), true, "variavel nao declarada")
+assert(to_string(e:get_error()):contains("Variable: x not found!"), true, "mensagem de variavel")
+var e2 = compilador.compilar("var a = (1 + 2", "teste")
+assert(e2:is_error(), true, "parentese sem fechar")
+
+return assert_counter.get_error_counter()

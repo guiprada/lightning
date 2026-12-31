@@ -1,0 +1,76 @@
+// O compilador da Celeste escrito em Celeste: fonte -> tokens -> árvore -> IR.
+//
+//   var compilador = require("compilador/compilador.ltn")
+//   var r = compilador.compilar(fonte, "nome.do.modulo")   // Result com o IR
+//   ir.run(r:unwrap())                                      // roda o IR
+//
+// Para o mesmo fonte e o mesmo nome de módulo, o IR é o mesmo que o
+// compilador em C# gera (ir.of), tirando as posições no fonte.
+
+var lexico = require("compilador/lexico.ltn")
+var sintaxe = require("compilador/sintaxe.ltn")
+var gerador = require("compilador/gerador.ltn")
+
+var compilador = [:]
+
+compilador.compilar = function(fonte, modulo) {
+	var tokens = lexico.ler(fonte)
+	if (tokens:is_error()) { return tokens }
+	var arvore = sintaxe.ler(tokens:unwrap())
+	if (arvore:is_error()) { return arvore }
+	return gerador.gerar(arvore:unwrap(), modulo)
+}
+
+// compila e roda; devolve o que o programa devolver
+compilador.rodar = function(fonte, modulo) {
+	var r = compilador.compilar(fonte, modulo)
+	if (r:is_error()) { return r }
+	return ResultValue(ir.run(r:unwrap()))
+}
+
+// "    LOAD_DATA 0        @3:9" -> "    LOAD_DATA 0"; só corta um @ seguido de
+// linha:coluna no fim, para não mexer num @ dentro de uma string ou nome
+function corta_posicao(linha) {
+	var fim = linha:length()
+	var i = fim - 1
+	var achou = -1
+	while (i >= 0 and achou < 0) {
+		if (linha:char_at(i) == '@') { achou = i }
+		i = i - 1
+	}
+	if (achou < 0) { return linha }
+	var k = achou + 1
+	var dois_pontos = 0
+	var ok = k < fim
+	while (k < fim and ok) {
+		var c = linha:char_at(k)
+		if (c == ':') { dois_pontos = dois_pontos + 1 }
+		else if (!(c >= '0' and c <= '9')) { ok = false }
+		k = k + 1
+	}
+	if (!ok or dois_pontos != 1) { return linha }
+	fim = achou
+	while (fim > 0 and linha:char_at(fim - 1) == ' ') { fim = fim - 1 }
+	return linha:slice(0, fim)
+}
+
+// o IR sem as posições (@linha:coluna), para comparar dois compiladores
+compilador.sem_posicoes = function(texto) {
+	var saida = ""
+	var linha = ""
+	var i = 0
+	var n = texto:length()
+	while (i < n) {
+		var c = texto:char_at(i)
+		if (c == '\n') {
+			saida = saida .. corta_posicao(linha) .. "\n"
+			linha = ""
+		} else {
+			linha = linha .. c
+		}
+		i = i + 1
+	}
+	return saida .. corta_posicao(linha)
+}
+
+return compilador

@@ -1,0 +1,752 @@
+// Gerador de IR do compilador da Celeste escrito em Celeste.
+//
+// gerador.gerar(comandos, modulo) recebe a árvore do parser e devolve um
+// Result com o texto do IR (.ltna, ver docs/ir.md). Ele segue o compilador em
+// C# (lightning/Compiler/Compiler.cs) passo a passo, para gerar o mesmo IR:
+// mesmos dados na mesma ordem, mesmas superinstruções, mesmos saltos.
+//
+// Ainda não gera funções declaradas em tabelas (function t.f); para elas
+// devolve um erro dizendo o que falta.
+
+var gerador = [:]
+
+// estado de uma compilação
+var modulo = ""
+var erro = ""
+var globais = []          // nomes das globais: as do prelude, depois as do programa
+var globais_programa = [] // só as do programa, na ordem
+var ambientes = []        // pilha de listas de nomes; ambientes[0] é globais
+var inicio_funcao = []    // índice em ambientes onde cada função aberta começa
+var upvalores = []        // por função aberta, a lista dos upvalues que ela captura
+var dados = []            // entradas de .data, .function
+var corpo = []            // instruções do corpo sendo gerado
+var contador = 0          // como o instructionCounter do C#
+
+// Campos opcionais da árvore guardam false quando faltam; comparar uma tabela
+// com false é erro na Celeste (tipos diferentes), então pergunto o tipo.
+function vazio(x) {
+	return type(x) == "Boolean"
+}
+
+function falha(mensagem, n) {
+	if (erro == "") {
+		erro = mensagem .. " on module: " .. modulo .. " on position: (" .. n.linha .. "," .. n.coluna .. ")"
+	}
+}
+
+function emite(op, a, b, c, n) {
+	corpo:push([op: op, a: a, b: b, c: c, linha: n.linha, coluna: n.coluna])
+	contador = contador + 1
+	return corpo:size() - 1
+}
+
+function proximo() {
+	return corpo:size()
+}
+
+function conserta(i, valor) {
+	corpo[i].a = valor
+}
+
+function indice_de(lista, nome) {
+	var i = 0
+	var achou = -1
+	while (i < lista:size() and achou < 0) {
+		if (lista[i] == nome) { achou = i }
+		i = i + 1
+	}
+	return achou
+}
+
+// Dados literais, sem repetir: um valor de cada classe aparece uma vez.
+function dado(classe, valor) {
+	var i = 0
+	while (i < dados:size()) {
+		var d = dados[i]
+		if (d.classe == classe) {
+			if (d.valor == valor) { return i }
+		}
+		i = i + 1
+	}
+	dados:push([classe: classe, valor: valor])
+	return dados:size() - 1
+}
+
+// ------------------------------------------------------------- variáveis
+
+// Um upvalue é [tipo: "upvalue", nome, endereco, ambiente, encadeado, indice].
+// Como no C# (GetUpValueWithChaining): a função logo dentro da dona da
+// variável a captura direto; as funções mais de dentro a pegam encadeada, pelo
+// índice no closure de fora.
+function indice_upvalor(v, lista) {
+	var i = 0
+	while (i < lista:size()) {
+		if (lista[i].nome == v.nome and lista[i].encadeado == v.encadeado) { return i }
+		i = i + 1
+	}
+	return -1
+}
+
+function upvalor_encadeado(nome, endereco, amb, nivel_atual) {
+	var dono = -1
+	var k = 0
+	while (k < inicio_funcao:size() and dono < 0) {
+		var comeco = inicio_funcao[k]
+		var fim = ambientes:size()
+		if (k + 1 < inicio_funcao:size()) { fim = inicio_funcao[k + 1] }
+		if (amb >= comeco and amb < fim) { dono = k }
+		k = k + 1
+	}
+	var direto = 0
+	if (dono >= 0) { direto = dono + 1 }
+	var profundidade = (inicio_funcao[direto] - 1) - amb
+
+	var resultado = false
+	var lista = upvalores[direto]
+	var i = 0
+	while (i < lista:size()) {
+		if (lista[i].nome == nome and !lista[i].encadeado) { resultado = lista[i] }
+		i = i + 1
+	}
+	if (vazio(resultado)) {
+		resultado = [tipo: "upvalue", nome: nome, endereco: endereco, ambiente: profundidade, encadeado: false, indice: 0]
+		lista:push(resultado)
+	}
+
+	var nivel = direto + 1
+	while (nivel <= nivel_atual) {
+		var anterior = indice_upvalor(resultado, upvalores[nivel - 1])
+		var aqui = upvalores[nivel]
+		var achado = false
+		i = 0
+		while (i < aqui:size()) {
+			if (aqui[i].nome == nome and aqui[i].encadeado) { achado = aqui[i] }
+			i = i + 1
+		}
+		if (vazio(achado)) {
+			achado = [tipo: "upvalue", nome: nome, endereco: 0, ambiente: 0, encadeado: true, indice: anterior]
+			aqui:push(achado)
+		}
+		resultado = achado
+		nivel = nivel + 1
+	}
+	return resultado
+}
+
+// [tipo: "local"|"global"|"upvalue", ...] ou false
+function acha(nome, n) {
+	var topo = ambientes:size() - 1
+	var i = topo
+	while (i >= 0) {
+		var k = indice_de(ambientes[i], nome)
+		if (k >= 0) {
+			if (i == 0) {
+				return [tipo: "global", endereco: k, ambiente: 0]
+			}
+			var nivel = inicio_funcao:size() - 1
+			if (nivel >= 0 and i < inicio_funcao[nivel]) {
+				return upvalor_encadeado(nome, k, i, nivel)
+			}
+			return [tipo: "local", endereco: k, ambiente: topo - i]
+		}
+		i = i - 1
+	}
+	return false
+}
+
+// declara no ambiente do topo: global no nível de cima, local dentro de blocos
+function declara(nome, n) {
+	if (ambientes:size() == 1) {
+		if (indice_de(globais, nome) >= 0) { return false }
+		globais:push(nome)
+		globais_programa:push(nome)
+		return [tipo: "global", endereco: globais:size() - 1, ambiente: 0]
+	}
+	var topo = ambientes[ambientes:size() - 1]
+	if (indice_de(topo, nome) >= 0) { return false }
+	topo:push(nome)
+	return [tipo: "local", endereco: topo:size() - 1, ambiente: 0]
+}
+
+// gera_expr e gera_cmd se chamam em ciclo com quase tudo aqui; a Celeste só
+// aceita nomes já declarados, então eles são declarados antes, vazios.
+var gera_expr = false
+var gera_cmd = false
+
+function carrega(v, n) {
+	if (v.tipo == "local") {
+		emite("LOAD_VARIABLE", v.endereco, v.ambiente, 0, n)
+	} else if (v.tipo == "upvalue") {
+		emite("LOAD_UPVALUE", indice_upvalor(v, upvalores[upvalores:size() - 1]), 0, 0, n)
+	} else if (v.tipo == "expressao") {
+		gera_expr(v.expr)
+	} else {
+		emite("LOAD_GLOBAL", v.endereco, 0, 0, n)
+	}
+}
+
+// ------------------------------------------------------------- comandos
+
+
+function carrega_indice(ix) {
+	if (!vazio(ix.expr)) {
+		gera_expr(ix.expr)
+	} else {
+		emite("LOAD_DATA", dado("string", ix.nome), 0, 0, ix)
+	}
+}
+
+function carrega_indices(lista) {
+	var i = 0
+	while (i < lista:size()) {
+		carrega_indice(lista[i])
+		i = i + 1
+	}
+}
+
+function compila_funcao(nome, n, modo) {
+	var indice = dados:size()
+	var entrada = [classe: "function", valor: nome, aridade: n.parametros:size(), origem: 0, corpo: []]
+	dados:push(entrada)
+	if (modo == "expressao") {
+		emite("DECLARE_FUNCTION", 0, 1, indice, n)
+	} else if (modo == "global") {
+		emite("DECLARE_FUNCTION", 0, 0, indice, n)
+	} else {
+		emite("DECLARE_FUNCTION", 1, 0, indice, n)
+	}
+	var origem = contador
+	var corpo_de_fora = corpo
+	corpo = []
+
+	ambientes:push([])
+	emite("OPEN_ENV", 0, 0, 0, n)
+	inicio_funcao:push(ambientes:size() - 1)
+	var saida = emite("RETURN_SET", 0, 0, 0, n)
+	var i = 0
+	while (i < n.parametros:size()) {
+		declara(n.parametros[i], n)
+		emite("DECLARE_VARIABLE", 0, 0, 0, n)
+		i = i + 1
+	}
+	upvalores:push([])
+	i = 0
+	while (i < n.corpo:size()) {
+		gera_cmd(n.corpo[i])
+		i = i + 1
+	}
+	var capturados = upvalores[upvalores:size() - 1]
+	upvalores:pop()
+	conserta(saida, proximo() - saida)
+	if (capturados:size() > 0) {
+		entrada.classe = "closure"
+		entrada.upvalores = capturados
+		emite("CLOSE_CLOSURE", 0, 0, 0, n)
+	} else {
+		emite("CLOSE_FUNCTION", 0, 0, 0, n)
+	}
+
+	entrada.corpo = corpo
+	entrada.origem = origem
+	corpo = corpo_de_fora
+	contador = origem
+	ambientes:pop()
+	inicio_funcao:pop()
+}
+
+gera_cmd = function(n) {
+	if (erro != "") { return false }
+	var t = n.tipo
+	if (t == "expr") {
+		gera_expr(n.expr)
+		emite("POP", 0, 0, 0, n)
+	} else if (t == "var") {
+		gera_expr(n.valor)
+		var v = declara(n.nome, n)
+		if (vazio(v)) {
+			falha("Variable Name has already been used!", n)
+		} else if (v.tipo == "global") {
+			emite("DECLARE_GLOBAL", 0, 0, 0, n)
+		} else {
+			emite("DECLARE_VARIABLE", 0, 0, 0, n)
+		}
+	} else if (t == "funcao") {
+		if (indice_de(globais, n.nome) >= 0) {
+			falha("Local functions can not override global ones.", n)
+			return false
+		}
+		var v = declara(n.nome, n)
+		if (vazio(v)) {
+			falha("Function name has already been used!", n)
+		} else if (v.tipo == "global") {
+			compila_funcao(n.nome, n, "global")
+		} else {
+			compila_funcao(n.nome, n, "local")
+		}
+	} else if (t == "funcao_membro") {
+		// como o C#: vira a atribuição t.a = function..., com o nome "t"
+		compila_funcao(n.alvo.nome, n, "expressao")
+		var v = acha(n.alvo.nome, n.alvo)
+		if (vazio(v)) {
+			falha("assignment to non existing variable!", n)
+		} else {
+			carrega(v, n)
+			carrega_indices(n.alvo.indices)
+			emite("SET", n.alvo.indices:size(), 0, 0, n)
+			emite("POP", 0, 0, 0, n)
+		}
+	} else if (t == "if") {
+		gera_expr(n.cond)
+		var entao = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		gera_cmd(n.entao)
+		var senao = emite("JUMP", 0, 0, 0, n)
+		conserta(entao, proximo() - entao)
+		if (!vazio(n.senao)) { gera_cmd(n.senao) }
+		conserta(senao, proximo() - senao)
+	} else if (t == "while") {
+		var condicao = proximo()
+		gera_expr(n.cond)
+		var sai = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		gera_cmd(n.corpo)
+		var volta = emite("JUMP_BACK", 0, 0, 0, n)
+		conserta(sai, proximo() - sai)
+		conserta(volta, volta - condicao)
+	} else if (t == "for") {
+		emite("OPEN_ENV", 0, 0, 0, n)
+		ambientes:push([])
+		if (!vazio(n.inicial)) { gera_cmd(n.inicial) }
+		var condicao = proximo()
+		gera_expr(n.cond)
+		var comeco = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		gera_cmd(n.corpo)
+		if (!vazio(n.final)) {
+			gera_expr(n.final)
+			emite("POP", 0, 0, 0, n)
+		}
+		var volta = emite("JUMP_BACK", 0, 0, 0, n)
+		var saida = proximo()
+		emite("CLOSE_ENV", 0, 0, 0, n)
+		ambientes:pop()
+		conserta(comeco, saida - comeco)
+		conserta(volta, volta - condicao)
+	} else if (t == "return") {
+		if (vazio(n.expr)) {
+			emite("LOAD_VOID", 0, 0, 0, n)
+		} else {
+			gera_expr(n.expr)
+		}
+		emite("RETURN", 0, 0, 0, n)
+	} else if (t == "bloco") {
+		emite("OPEN_ENV", 0, 0, 0, n)
+		ambientes:push([])
+		var i = 0
+		while (i < n.comandos:size()) {
+			gera_cmd(n.comandos[i])
+			i = i + 1
+		}
+		ambientes:pop()
+		emite("CLOSE_ENV", 0, 0, 0, n)
+	} else {
+		falha("comando desconhecido: " .. t, n)
+	}
+	return true
+}
+
+// ----------------------------------------------------------- expressões
+
+var imediatos = [op: ["+", "-", "*", "<", "<=", ">", ">=", "==", "!="],
+	codigo: ["ADD_IMMEDIATE", "SUBTRACT_IMMEDIATE", "MULTIPLY_IMMEDIATE", "LESS_IMMEDIATE",
+		"LESS_EQUALS_IMMEDIATE", "GREATER_IMMEDIATE", "GREATER_EQUALS_IMMEDIATE",
+		"EQUALS_IMMEDIATE", "NOT_EQUALS_IMMEDIATE"]]
+var binarios = [op: ["-", "+", "/", "*", "==", "!=", ">=", "<=", ">", "<", ".."],
+	codigo: ["SUBTRACT", "ADD", "DIVIDE", "MULTIPLY", "EQUALS", "NOT_EQUALS",
+		"GREATER_EQUALS", "LESS_EQUALS", "GREATER", "LESS", "APPEND"]]
+
+function gera_binario(n) {
+	var dir = n.dir
+	if (dir.tipo == "literal") {
+		if (dir.classe == "int") {
+			if (dir.valor >= 0 and dir.valor <= 65535) {
+				var k = indice_de(imediatos.op, n.op)
+				if (k >= 0) {
+					gera_expr(n.esq)
+					emite(imediatos.codigo[k], dir.valor, 0, 0, n)
+					return true
+				}
+			}
+		}
+	}
+	gera_expr(n.esq)
+	gera_expr(n.dir)
+	emite(binarios.codigo[indice_de(binarios.op, n.op)], 0, 0, 0, n)
+	return true
+}
+
+function gera_logico(n) {
+	if (n.op == "and") {
+		gera_expr(n.esq)
+		var salto1 = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		gera_expr(n.dir)
+		var salto2 = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		emite("LOAD_TRUE", 0, 0, 0, n)
+		var fim = emite("JUMP", 0, 0, 0, n)
+		var falso = emite("LOAD_FALSE", 0, 0, 0, n)
+		var depois = proximo()
+		conserta(salto1, falso - salto1)
+		conserta(salto2, falso - salto2)
+		conserta(fim, depois - fim)
+	} else if (n.op == "or") {
+		gera_expr(n.esq)
+		var para_dir = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		emite("LOAD_TRUE", 0, 0, 0, n)
+		var fim1 = emite("JUMP", 0, 0, 0, n)
+		conserta(para_dir, proximo() - para_dir)
+		gera_expr(n.dir)
+		var para_falso = emite("JUMP_IF_NOT_TRUE", 0, 0, 0, n)
+		emite("LOAD_TRUE", 0, 0, 0, n)
+		var fim2 = emite("JUMP", 0, 0, 0, n)
+		var falso = emite("LOAD_FALSE", 0, 0, 0, n)
+		var depois = proximo()
+		conserta(para_falso, falso - para_falso)
+		conserta(fim1, depois - fim1)
+		conserta(fim2, depois - fim2)
+	} else {
+		gera_expr(n.esq)
+		gera_expr(n.dir)
+		emite("XOR", 0, 0, 0, n)
+	}
+	return true
+}
+
+function gera_chamada(n) {
+	var chamadas = n.chamadas
+	var args = chamadas[0].argumentos
+	var i = args:size() - 1
+	while (i >= 0) {
+		gera_expr(args[i])
+		i = i - 1
+	}
+	var alvo = n.variavel
+	var v = false
+	if (!vazio(alvo.anonima)) {
+		v = [tipo: "expressao", expr: alvo.anonima]
+	} else {
+		v = acha(alvo.nome, alvo)
+		if (vazio(v)) {
+			falha("Variable: " .. alvo.nome .. " not found!", alvo)
+			return false
+		}
+	}
+	var ix = alvo.indices
+	if (ix:size() == 0) {
+		carrega(v, n)
+	} else {
+		if (ix[ix:size() - 1].modo == "metodo") {
+			carrega(v, n)
+			emite("DUP", 0, 0, 0, n)
+			emite("PUSH_STASH", 0, 0, 0, n)
+			var k = 0
+			while (k < ix:size() - 1) {
+				carrega_indice(ix[k])
+				k = k + 1
+			}
+			emite("GET", ix:size() - 1, 0, 0, n)
+			emite("POP_STASH", 0, 0, 0, n)
+		} else {
+			carrega(v, n)
+		}
+		carrega_indices(ix)
+		emite("GET", ix:size(), 0, 0, n)
+	}
+	emite("CALL", 0, 0, 0, n)
+	if (!vazio(chamadas[0].indices)) {
+		carrega_indices(chamadas[0].indices)
+		emite("GET", chamadas[0].indices:size(), 0, 0, n)
+	}
+	var c = 1
+	while (c < chamadas:size()) {
+		emite("PUSH_STASH", 0, 0, 0, n)
+		var mais = chamadas[c].argumentos
+		var j = mais:size() - 1
+		while (j >= 0) {
+			gera_expr(mais[j])
+			j = j - 1
+		}
+		emite("POP_STASH", 0, 0, 0, n)
+		emite("CALL", 0, 0, 0, n)
+		if (!vazio(chamadas[c].indices)) {
+			carrega_indices(chamadas[c].indices)
+			emite("GET", chamadas[c].indices:size(), 0, 0, n)
+		}
+		c = c + 1
+	}
+	return true
+}
+
+function nome_de_lambda(n) {
+	var limpo = ""
+	var i = 0
+	while (i < modulo:length()) {
+		var c = modulo:char_at(i)
+		if (c == '.') { limpo = limpo .. "_" } else { limpo = limpo .. c }
+		i = i + 1
+	}
+	return "lambda@" .. limpo .. "(" .. n.linha .. "," .. n.coluna .. ")"
+}
+
+gera_expr = function(n) {
+	if (erro != "") { return false }
+	var t = n.tipo
+	if (t == "literal") {
+		var classe = n.classe
+		if (classe == "true") { emite("LOAD_TRUE", 0, 0, 0, n) }
+		else if (classe == "false") { emite("LOAD_FALSE", 0, 0, 0, n) }
+		else { emite("LOAD_DATA", dado(classe, n.valor), 0, 0, n) }
+	} else if (t == "grupo") {
+		gera_expr(n.expr)
+	} else if (t == "unario") {
+		gera_expr(n.dir)
+		if (n.op == "!") { emite("NOT", 0, 0, 0, n) } else { emite("NEGATE", 0, 0, 0, n) }
+	} else if (t == "binario") {
+		gera_binario(n)
+	} else if (t == "logico") {
+		gera_logico(n)
+	} else if (t == "variavel") {
+		var v = acha(n.nome, n)
+		if (vazio(v)) {
+			falha("Variable: " .. n.nome .. " not found!", n)
+		} else {
+			carrega(v, n)
+			if (n.indices:size() > 0) {
+				carrega_indices(n.indices)
+				emite("GET", n.indices:size(), 0, 0, n)
+			}
+		}
+	} else if (t == "atribuicao") {
+		gera_expr(n.valor)
+		var alvo = n.alvo
+		var v = acha(alvo.nome, alvo)
+		if (vazio(v)) {
+			falha("assignment to non existing variable!", n)
+		} else if (alvo.indices:size() == 0) {
+			if (v.tipo == "local") {
+				emite("ASSIGN_VARIABLE", v.endereco, v.ambiente, n.modo, n)
+			} else if (v.tipo == "upvalue") {
+				emite("ASSIGN_UPVALUE", indice_upvalor(v, upvalores[upvalores:size() - 1]), n.modo, 0, n)
+			} else {
+				emite("ASSIGN_GLOBAL", v.endereco, n.modo, 0, n)
+			}
+		} else {
+			carrega(v, n)
+			carrega_indices(alvo.indices)
+			emite("SET", alvo.indices:size(), n.modo, 0, n)
+		}
+	} else if (t == "tabela") {
+		var i = 0
+		while (i < n.pares:size()) {
+			gera_expr(n.pares[i].chave)
+			gera_expr(n.pares[i].valor)
+			i = i + 1
+		}
+		emite("NEW_TABLE", n.pares:size(), 0, 0, n)
+	} else if (t == "lista") {
+		var i = n.itens:size() - 1
+		while (i >= 0) {
+			gera_expr(n.itens[i])
+			i = i - 1
+		}
+		emite("NEW_LIST", n.itens:size(), 0, 0, n)
+	} else if (t == "chamada") {
+		gera_chamada(n)
+	} else if (t == "funcao_expr") {
+		compila_funcao(nome_de_lambda(n), n, "expressao")
+	} else {
+		falha("expressão desconhecida: " .. t, n)
+	}
+	return true
+}
+
+// --------------------------------------------------------- texto do IR
+
+// Escreve como lightning/Chunk/ChunkText.cs, para os dois textos poderem ser
+// comparados linha a linha.
+
+var com_um_operando = ["LOAD_DATA", "ADD_IMMEDIATE", "SUBTRACT_IMMEDIATE", "MULTIPLY_IMMEDIATE",
+	"LESS_IMMEDIATE", "LESS_EQUALS_IMMEDIATE", "GREATER_IMMEDIATE", "GREATER_EQUALS_IMMEDIATE",
+	"EQUALS_IMMEDIATE", "NOT_EQUALS_IMMEDIATE", "LOAD_GLOBAL", "LOAD_UPVALUE", "LOAD_INTRINSIC",
+	"JUMP", "JUMP_IF_NOT_TRUE", "JUMP_BACK", "RETURN_SET", "GET", "NEW_TABLE", "NEW_LIST"]
+var com_dois = ["ASSIGN_GLOBAL", "ASSIGN_UPVALUE", "LOAD_VARIABLE", "LOAD_IMPORTED_GLOBAL",
+	"LOAD_IMPORTED_DATA", "SET"]
+var com_tres = ["ASSIGN_VARIABLE", "DECLARE_FUNCTION", "ASSIGN_IMPORTED_GLOBAL"]
+
+function operandos(op) {
+	if (indice_de(com_um_operando, op) >= 0) { return 1 }
+	if (indice_de(com_dois, op) >= 0) { return 2 }
+	if (indice_de(com_tres, op) >= 0) { return 3 }
+	return 0
+}
+
+var barra = "\u005C"
+var aspas = "\u0022"
+
+function entre_aspas(texto) {
+	var s = aspas
+	var i = 0
+	while (i < texto:length()) {
+		var c = texto:char_at(i)
+		if (c == '\n') { s = s .. barra .. "n" }
+		else if (c == '\r') { s = s .. barra .. "r" }
+		else if (c == '\t') { s = s .. barra .. "t" }
+		else if (c == '\0') { s = s .. barra .. "0" }
+		else if (to_string(c) == barra) { s = s .. barra .. barra }
+		else if (to_string(c) == aspas) { s = s .. barra .. aspas }
+		else { s = s .. c }
+		i = i + 1
+	}
+	return s .. aspas
+}
+
+function texto_de_float(f) {
+	var s = to_string(f)
+	if (!s:contains(".") and !s:contains("E") and !s:contains("e")) {
+		s = s .. ".0"
+	}
+	return s
+}
+
+// nomes que o leitor de IR aceita no lugar do número da global
+function nome_simples(nome) {
+	if (nome:length() == 0) { return false }
+	var c = nome:char_at(0)
+	if (!((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or c == '_')) { return false }
+	var i = 0
+	while (i < nome:length()) {
+		var d = nome:char_at(i)
+		if (!((d >= 'a' and d <= 'z') or (d >= 'A' and d <= 'Z') or (d >= '0' and d <= '9') or d == '_')) { return false }
+		i = i + 1
+	}
+	if (c == 'L' and nome:length() > 1) {
+		var d = nome:char_at(1)
+		if (d >= '0' and d <= '9') { return false }
+	}
+	return true
+}
+
+function alvo_do_salto(ins, i) {
+	if (ins.op == "JUMP" or ins.op == "JUMP_IF_NOT_TRUE" or ins.op == "RETURN_SET") { return i + ins.a }
+	if (ins.op == "JUMP_BACK") { return i - ins.a }
+	return -1
+}
+
+function escreve_corpo(lista) {
+	var alvos = []
+	var i = 0
+	while (i < lista:size()) {
+		var a = alvo_do_salto(lista[i], i)
+		if (a >= 0) { alvos:push(a) }
+		i = i + 1
+	}
+	var s = ""
+	i = 0
+	while (i <= lista:size()) {
+		var k = 0
+		var tem = false
+		while (k < alvos:size()) {
+			if (alvos[k] == i) { tem = true }
+			k = k + 1
+		}
+		if (tem) { s = s .. "L" .. i .. ":\n" }
+		if (i < lista:size()) {
+			var ins = lista[i]
+			var linha = "    " .. ins.op
+			var salto = alvo_do_salto(ins, i)
+			if (salto >= 0) {
+				linha = linha .. " L" .. salto
+			} else {
+				var n = operandos(ins.op)
+				var ops = [ins.a, ins.b, ins.c]
+				var j = 0
+				while (j < n) {
+					var texto = to_string(ops[j])
+					if (j == 0 and (ins.op == "LOAD_GLOBAL" or ins.op == "ASSIGN_GLOBAL")) {
+						if (nome_simples(globais[ins.a])) { texto = globais[ins.a] }
+					}
+					linha = linha .. " " .. texto
+					j = j + 1
+				}
+			}
+			if (ins.linha != 0 or ins.coluna != 0) {
+				while (linha:length() < 36) { linha = linha .. " " }
+				linha = linha .. " @" .. ins.linha .. ":" .. ins.coluna
+			}
+			s = s .. linha .. "\n"
+		}
+		i = i + 1
+	}
+	return s
+}
+
+function escreve() {
+	var s = ".celeste-ir 1\n.module " .. entre_aspas(modulo) .. "\n"
+	var i = 0
+	while (i < globais_programa:size()) {
+		s = s .. ".global " .. entre_aspas(globais_programa[i]) .. "\n"
+		i = i + 1
+	}
+	i = 0
+	while (i < dados:size()) {
+		var d = dados[i]
+		var classe = d.classe
+		if (classe == "int") { s = s .. ".data " .. i .. " int " .. d.valor .. "\n" }
+		else if (classe == "float") { s = s .. ".data " .. i .. " float " .. texto_de_float(d.valor) .. "\n" }
+		else if (classe == "string") { s = s .. ".data " .. i .. " string " .. entre_aspas(d.valor) .. "\n" }
+		else if (classe == "char") { s = s .. ".data " .. i .. " char " .. entre_aspas(to_string(d.valor)) .. "\n" }
+		else {
+			s = s .. "." .. classe .. " " .. i .. " " .. entre_aspas(d.valor) .. " arity " .. d.aridade .. " module " .. entre_aspas(modulo)
+			if (d.origem != 0) { s = s .. " origin " .. d.origem }
+			s = s .. "\n"
+			if (classe == "closure") {
+				var k = 0
+				while (k < d.upvalores:size()) {
+					var u = d.upvalores[k]
+					if (u.encadeado) {
+						s = s .. "    .upvalue chained " .. u.indice .. "\n"
+					} else {
+						s = s .. "    .upvalue local " .. u.endereco .. " " .. u.ambiente .. "\n"
+					}
+					k = k + 1
+				}
+			}
+			s = s .. escreve_corpo(d.corpo) .. ".end\n"
+		}
+		i = i + 1
+	}
+	return s .. ".main\n" .. escreve_corpo(corpo) .. ".end\n"
+}
+
+gerador.gerar = function(comandos, nome_do_modulo) {
+	modulo = nome_do_modulo
+	erro = ""
+	globais = ir.globals()
+	globais_programa = []
+	ambientes = [globais]
+	inicio_funcao = []
+	upvalores = []
+	dados = []
+	corpo = []
+	contador = 0
+	var i = 0
+	while (i < comandos:size()) {
+		gera_cmd(comandos[i])
+		i = i + 1
+	}
+	var fim = [linha: 0, coluna: 0]
+	if (comandos:size() > 0) {
+		fim = comandos[comandos:size() - 1]
+	}
+	emite("EXIT", 0, 0, 0, fim)
+	if (erro != "") { return ResultError(erro) }
+	return ResultValue(escreve())
+}
+
+return gerador

@@ -1,0 +1,568 @@
+// Parser do compilador da Celeste escrito em Celeste.
+//
+// sintaxe.ler(tokens) devolve um Result com a lista de comandos do programa.
+// Cada nó é uma tabela com tipo, linha e coluna; os campos de cada tipo estão
+// no README.md desta pasta. A gramática e as precedências seguem o parser em
+// C# (lightning/AST/Parser.cs), para o gerador poder produzir o mesmo IR.
+
+var sintaxe = [:]
+
+var tokens = []
+var pos = 0
+var erro = ""
+var fim = [tipo: "fim", texto: "", valor: "", linha: 0, coluna: 0, quebra: true]
+
+function atual() {
+	if (erro != "") { return fim }
+	return tokens[pos]
+}
+
+function olha(tipo) {
+	return atual().tipo == tipo
+}
+
+function olha_seguinte(tipo) {
+	if (erro != "" or pos + 1 >= tokens:size()) { return false }
+	return tokens[pos + 1].tipo == tipo
+}
+
+function avanca() {
+	var t = atual()
+	if (erro == "" and t.tipo != "fim") { pos = pos + 1 }
+	return t
+}
+
+function aceita(tipo) {
+	if (olha(tipo)) {
+		avanca()
+		return true
+	}
+	return false
+}
+
+// o token atual é tipo e está na mesma linha do anterior (para '(', '[', '.'
+// e ':' que continuam uma expressão; ver quebra em lexico.ltn)
+function segue(tipo) {
+	return olha(tipo) and !atual().quebra
+}
+
+function aceita_segue(tipo) {
+	if (segue(tipo)) {
+		avanca()
+		return true
+	}
+	return false
+}
+
+function falha(mensagem) {
+	if (erro == "") {
+		var t = tokens[pos]
+		erro = "linha " .. t.linha .. ", coluna " .. t.coluna .. ": " .. mensagem
+	}
+	return [tipo: "erro", linha: 0, coluna: 0]
+}
+
+function espera(tipo, mensagem) {
+	if (olha(tipo)) { return avanca() }
+	falha(mensagem .. " (achei '" .. atual().texto .. "')")
+	return fim
+}
+
+function no(tipo, t) {
+	return [tipo: tipo, linha: t.linha, coluna: t.coluna]
+}
+
+// Funções que se chamam em ciclo são declaradas antes, como variáveis, porque
+// o compilador da Celeste só aceita nomes já declarados.
+var expressao = false
+var comando = false
+var declaracao = false
+var primario = false
+
+// .nome e [expr], na ordem em que aparecem
+function indices() {
+	var lista = []
+	var continua = true
+	while (continua) {
+		var t = atual()
+		if (aceita_segue("[")) {
+			lista:push([modo: "colchete", nome: "", expr: expressao(), linha: t.linha, coluna: t.coluna])
+			espera("]", "esperava ']'")
+		} else if (aceita_segue(".")) {
+			var nome = espera("nome", "esperava um nome depois de '.'")
+			lista:push([modo: "ponto", nome: nome.texto, expr: false, linha: nome.linha, coluna: nome.coluna])
+		} else {
+			continua = false
+		}
+	}
+	return lista
+}
+
+// Depois de ':', como MethodAccess do parser em C#: um nome ou uma string
+// ("t:nome()", "t:\"nome\"()"), um número com ou sem sinal ("t:1()",
+// "t:-1()") ou uma expressão entre colchetes ("t:[k]()").
+function indice_de_metodo() {
+	var t = atual()
+	if (aceita("nome") or aceita("string")) {
+		return [modo: "metodo", nome: t.valor, expr: false, linha: t.linha, coluna: t.coluna]
+	}
+	var negativo = aceita("-")
+	var num = atual()
+	if (aceita("numero")) {
+		var e = [tipo: "literal", linha: num.linha, coluna: num.coluna, classe: "int", valor: num.valor]
+		if (type(num.valor) == "Float") { e.classe = "float" }
+		if (negativo) { e.valor = -e.valor }
+		return [modo: "metodo", nome: "", expr: e, linha: num.linha, coluna: num.coluna]
+	}
+	if (negativo) {
+		falha("esperava um número depois de '-' em ':'")
+		return [modo: "metodo", nome: "", expr: false, linha: 0, coluna: 0]
+	}
+	if (aceita("[")) {
+		var e = expressao()
+		espera("]", "esperava ']'")
+		return [modo: "metodo", nome: "", expr: e, linha: t.linha, coluna: t.coluna]
+	}
+	falha("esperava o nome do método depois de ':'")
+	return [modo: "metodo", nome: "", expr: false, linha: 0, coluna: 0]
+}
+
+function variavel() {
+	var nome = avanca()
+	var n = no("variavel", nome)
+	n.nome = nome.texto
+	n.anonima = false
+	n.indices = indices()
+	if (aceita_segue(":")) {
+		n.indices:push(indice_de_metodo())
+	}
+	return n
+}
+
+// ---------------------------------------------------------------- comandos
+
+function parametros() {
+	var lista = []
+	if (aceita("(")) {
+		if (!olha(")")) {
+			lista:push(espera("nome", "esperava um parâmetro").texto)
+			while (aceita(",")) {
+				lista:push(espera("nome", "esperava um parâmetro").texto)
+			}
+		}
+		espera(")", "esperava ')' depois dos parâmetros")
+	}
+	return lista
+}
+
+function declaracao_var() {
+	var nome = espera("nome", "esperava o nome da variável depois de 'var'")
+	espera("=", "variável sem valor inicial")
+	var n = no("var", nome)
+	n.nome = nome.texto
+	n.valor = expressao()
+	aceita(";")
+	return n
+}
+
+// Como no parser em C#: o corpo é um comando; se for bloco, seus comandos.
+// Termina sempre em return (sem valor, se o programa não escreveu um).
+function corpo_de_funcao() {
+	var c = comando()
+	var lista = []
+	if (c.tipo == "bloco") {
+		lista = c.comandos
+	} else {
+		lista:push(c)
+	}
+	if (lista:size() == 0 or lista[lista:size() - 1].tipo != "return") {
+		var r = no("return", atual())
+		r.expr = false
+		lista:push(r)
+	}
+	return lista
+}
+
+// function nome(...) declara uma função; function t.a.b(...) guarda uma função
+// em t.a.b (no C# ela se chama só "t", o nome da variável).
+function declaracao_funcao() {
+	var nome = espera("nome", "esperava o nome da função")
+	if (olha(".") or olha("[") or olha(":")) {
+		pos = pos - 1
+		var alvo = variavel()
+		var m = no("funcao_membro", nome)
+		m.alvo = alvo
+		m.parametros = parametros()
+		m.corpo = corpo_de_funcao()
+		return m
+	}
+	var n = no("funcao", nome)
+	n.nome = nome.texto
+	n.parametros = parametros()
+	n.corpo = corpo_de_funcao()
+	return n
+}
+
+function comando_for(t) {
+	var n = no("for", t)
+	espera("(", "esperava '(' depois de 'for'")
+	n.inicial = false
+	if (aceita(";")) {
+		n.inicial = false
+	} else if (aceita("var")) {
+		n.inicial = declaracao_var()
+	} else {
+		var e = no("expr", atual())
+		e.expr = expressao()
+		aceita(";")
+		n.inicial = e
+	}
+	n.cond = expressao()
+	n.final = false
+	if (aceita(";")) {
+		if (!olha(")")) { n.final = expressao() }
+	}
+	espera(")", "esperava ')' fechando o 'for'")
+	n.corpo = comando()
+	return n
+}
+
+
+comando = function() {
+	var t = atual()
+	if (aceita("for")) { return comando_for(t) }
+	if (aceita("return")) {
+		var n = no("return", t)
+		if (olha("}") or olha("fim") or olha(";")) {
+			n.expr = false
+		} else {
+			n.expr = expressao()
+		}
+		aceita(";")
+		return n
+	}
+	if (aceita("if")) {
+		var n = no("if", t)
+		espera("(", "esperava '(' depois de 'if'")
+		n.cond = expressao()
+		espera(")", "esperava ')' depois da condição")
+		n.entao = comando()
+		n.senao = false
+		if (aceita("else")) { n.senao = comando() }
+		return n
+	}
+	if (aceita("while")) {
+		var n = no("while", t)
+		espera("(", "esperava '(' depois de 'while'")
+		n.cond = expressao()
+		espera(")", "esperava ')' depois da condição")
+		n.corpo = comando()
+		return n
+	}
+	if (aceita("{")) {
+		var n = no("bloco", t)
+		n.comandos = []
+		while (!olha("}") and !olha("fim")) {
+			n.comandos:push(declaracao())
+		}
+		espera("}", "esperava '}' fechando o bloco")
+		return n
+	}
+	var e = expressao()
+	aceita(";")
+	var n = no("expr", t)
+	n.expr = e
+	return n
+}
+
+declaracao = function() {
+	if (aceita("var")) { return declaracao_var() }
+	if (aceita("function")) { return declaracao_funcao() }
+	return comando()
+}
+
+// ------------------------------------------------------------- expressões
+
+function literal(t, classe, valor) {
+	var n = no("literal", t)
+	n.classe = classe
+	n.valor = valor
+	return n
+}
+
+function argumentos() {
+	espera("(", "esperava '('")
+	var lista = []
+	if (!olha(")")) {
+		lista:push(expressao())
+		while (aceita(",")) {
+			lista:push(expressao())
+		}
+	}
+	espera(")", "esperava ')' depois dos argumentos")
+	return lista
+}
+
+// Como ListEntry/TableEntry do parser em C#: um '-' antes de um número numa
+// lista ou numa chave de tabela faz parte do literal (-1 é o dado -1, não 1
+// com NEGATE), e só vale para números.
+function nega_literal(e) {
+	if (e.tipo == "literal") {
+		if (e.classe == "int" or e.classe == "float") {
+			e.valor = -e.valor
+			return e
+		}
+	}
+	return falha("o sinal de menos numa lista ou tabela só vale para números")
+}
+
+function item_de_lista() {
+	if (aceita("-")) {
+		return nega_literal(expressao())
+	}
+	return expressao()
+}
+
+function tabela(t) {
+	if (aceita(":")) {
+		espera("]", "esperava ']' em '[:]'")
+		var n = no("tabela", t)
+		n.pares = []
+		return n
+	}
+	if (aceita("]")) {
+		var n = no("lista", t)
+		n.itens = []
+		return n
+	}
+	if (olha_seguinte(":")) {
+		var n = no("tabela", t)
+		n.pares = []
+		var continua = true
+		while (continua) {
+			var k = atual()
+			var chave = false
+			var negativo = aceita("-")
+			if (!negativo and aceita("nome")) {
+				chave = literal(k, "string", k.texto)
+			} else {
+				chave = primario()
+				if (negativo) { chave = nega_literal(chave) }
+			}
+			espera(":", "esperava ':' entre chave e valor")
+			n.pares:push([chave: chave, valor: expressao()])
+			continua = aceita(",")
+			if (olha("]")) { continua = false } // vírgula no fim: [a: 1, b: 2,]
+		}
+		espera("]", "esperava ']' fechando a tabela")
+		return n
+	}
+	var n = no("lista", t)
+	n.itens = []
+	n.itens:push(item_de_lista())
+	while (aceita(",")) {
+		n.itens:push(item_de_lista())
+	}
+	espera("]", "esperava ']' fechando a lista")
+	return n
+}
+
+primario = function() {
+	var t = atual()
+	if (aceita("[")) { return tabela(t) }
+	if (aceita("false")) { return literal(t, "false", false) }
+	if (aceita("true")) { return literal(t, "true", true) }
+	if (aceita("numero")) {
+		if (type(t.valor) == "Float") { return literal(t, "float", t.valor) }
+		return literal(t, "int", t.valor)
+	}
+	if (aceita("string")) { return literal(t, "string", t.valor) }
+	if (aceita("char")) { return literal(t, "char", t.valor) }
+	if (aceita("(")) {
+		var e = expressao()
+		espera(")", "esperava ')' fechando o parêntese")
+		var n = no("grupo", e)
+		n.expr = e
+		return n
+	}
+	if (aceita("function")) {
+		var n = no("funcao_expr", t)
+		n.parametros = parametros()
+		n.corpo = corpo_de_funcao()
+		return n
+	}
+	if (olha("nome")) { return variavel() }
+	return falha("expressão não pode começar com '" .. t.texto .. "'")
+}
+
+function anonima(expr) {
+	var v = no("variavel", expr)
+	v.nome = ""
+	v.anonima = expr
+	v.indices = []
+	return v
+}
+
+var cauda = false
+
+function metodo_anonimo(expr) {
+	var v = anonima(expr)
+	espera(":", "esperava ':'")
+	v.indices:push(indice_de_metodo())
+	if (!segue("(")) {
+		return falha("esperava '(' depois do método")
+	}
+	return cauda(v)
+}
+
+cauda = function(variavel_chamada) {
+	var n = no("chamada", variavel_chamada)
+	n.variavel = variavel_chamada
+	n.chamadas = []
+	while (segue("(")) {
+		var c = [argumentos: argumentos(), indices: false]
+		if (segue(".") or segue("[")) { c.indices = indices() }
+		n.chamadas:push(c)
+	}
+	if (segue(":")) {
+		return metodo_anonimo(n)
+	}
+	return n
+}
+
+// Como Call() e CallTail() do parser em C#: uma variável ou uma função
+// anônima seguida de '(' é chamada; qualquer primário seguido de ':' é uma
+// chamada de método "anônima", como "abc":length(); e uma chamada seguida de
+// ':' continua com outro método, como f():g().
+function chamada() {
+	var e = primario()
+	if (segue("(")) {
+		if (e.tipo == "funcao_expr") {
+			e = anonima(e)
+		} else if (e.tipo != "variavel") {
+			return falha("só variáveis e funções podem ser chamadas")
+		}
+		return cauda(e)
+	} else if (segue(":")) {
+		return metodo_anonimo(e)
+	}
+	return e
+}
+
+function unario() {
+	var t = atual()
+	if (olha("!") or olha("-")) {
+		avanca()
+		var n = no("unario", t)
+		n.op = t.tipo
+		n.dir = unario()
+		return n
+	}
+	return chamada()
+}
+
+function binario(ops, proximo) {
+	var esq = proximo()
+	var continua = true
+	while (continua) {
+		var t = atual()
+		var achou = false
+		var k = 0
+		while (k < ops:size()) {
+			if (t.tipo == ops[k]) { achou = true }
+			k = k + 1
+		}
+		if (achou) {
+			avanca()
+			var dir = proximo()
+			var n = no("binario", t)
+			n.op = t.tipo
+			n.esq = esq
+			n.dir = dir
+			esq = n
+		} else {
+			continua = false
+		}
+	}
+	return esq
+}
+
+function produto() { return binario(["/", "*"], unario) }
+
+function soma() { return binario(["-", "+", ".."], produto) }
+
+function comparacao() { return binario([">", ">=", "<", "<="], soma) }
+
+function igualdade() { return binario(["==", "!="], comparacao) }
+
+function logico(tipo_op, proximo) {
+	var esq = proximo()
+	while (olha(tipo_op)) {
+		avanca()
+		var dir = proximo()
+		var n = no("logico", esq)
+		n.op = tipo_op
+		n.esq = esq
+		n.dir = dir
+		esq = n
+	}
+	return esq
+}
+
+function xou() { return logico("xor", igualdade) }
+
+function e_logico() { return logico("and", xou) }
+
+function ou() { return logico("or", e_logico) }
+
+var modos = ["=", "+=", "-=", "*=", "/="]
+
+function atribuicao() {
+	var alvo = ou()
+	var t = atual()
+	var modo = -1
+	var k = 0
+	while (k < modos:size()) {
+		if (t.tipo == modos[k]) { modo = k }
+		k = k + 1
+	}
+	var valor = false
+	if (modo >= 0) {
+		avanca()
+		valor = expressao()
+	} else if (t.tipo == "++" or t.tipo == "--") {
+		avanca()
+		if (t.tipo == "++") { modo = 1 } else { modo = 2 }
+		valor = no("literal", alvo)
+		valor.classe = "int"
+		valor.valor = 1
+	} else {
+		return alvo
+	}
+	if (alvo.tipo != "variavel") {
+		return falha("atribuição a algo que não é variável")
+	}
+	var n = no("atribuicao", alvo)
+	n.alvo = alvo
+	n.valor = valor
+	n.modo = modo
+	return n
+}
+
+expressao = function() {
+	return atribuicao()
+}
+
+sintaxe.ler = function(lista_de_tokens) {
+	tokens = lista_de_tokens
+	pos = 0
+	erro = ""
+	var comandos = []
+	while (!olha("fim")) {
+		comandos:push(declaracao())
+	}
+	if (erro != "") { return ResultError(erro) }
+	return ResultValue(comandos)
+}
+
+return sintaxe

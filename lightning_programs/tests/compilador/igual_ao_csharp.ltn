@@ -1,0 +1,82 @@
+// O compilador da Celeste escrito em Celeste (lightning_programs/compilador)
+// tem que gerar o mesmo IR que o compilador em C# (ir.of), tirando as
+// posições no fonte, para estes programas: os testes, os benchmarks, os
+// exemplos do playground e o próprio compilador.
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+var compilador = require("compilador/compilador.ltn")
+
+var arquivos = [
+	"tests/concorrencia/escrita_paralela.ltn",
+	"tests/concorrencia/globais_paralelas.ltn",
+	"tests/concorrencia/lock.ltn",
+	"tests/concorrencia/metodos_paralelos.ltn",
+	"tests/concorrencia/pmap.ltn",
+	"tests/concorrencia/tasks.ltn",
+	"tests/funcional/reduce.ltn",
+	"tests/funcional/rmap.ltn",
+	"tests/linguagem/anonymous_call.ltn",
+	"tests/linguagem/assign_op.ltn",
+	"tests/linguagem/closures.ltn",
+	"tests/linguagem/compound_calls.ltn",
+	"tests/linguagem/iife.ltn",
+	"tests/linguagem/lambdas.ltn",
+	"tests/linguagem/literais_inteiros.ltn",
+	"tests/linguagem/methods.ltn",
+	"tests/linguagem/modulo_funcoes_globais.ltn",
+	"tests/linguagem/scoping.ltn",
+	"tests/linguagem/up_value.ltn",
+	"tests/runtime/assert.ltn",
+	"tests/runtime/eval.ltn",
+	"tests/runtime/pilha_profunda.ltn",
+	"tests/runtime/roslyn.ltn",
+	"tests/runtime/transient.ltn",
+	"tests/runtime/try.ltn",
+	"tests/runtime/vm_management.ltn",
+	"tests/tabelas/chaves_de_tipos.ltn",
+	"tests/tabelas/indices_grandes.ltn",
+	"tests/tabelas/iterators.ltn",
+	"tests/tabelas/map.ltn",
+	"tests/tabelas/super_table.ltn",
+	"tests/tabelas/table.ltn",
+	"tests/tipos/boolean.ltn",
+	"tests/tipos/char.ltn",
+	"tests/tipos/equality.ltn",
+	"tests/tipos/integers.ltn",
+	"tests/tipos/math.ltn",
+	"tests/tipos/numbers.ltn",
+	"tests/tipos/nuples.ltn",
+	"tests/tipos/option.ltn",
+	"tests/tipos/result.ltn",
+	"tests/tipos/strings.ltn",
+	"benchmarks/closures.ltn",
+	"benchmarks/fib.ltn",
+	"benchmarks/laco.ltn",
+	"benchmarks/metodos.ltn",
+	"benchmarks/strings.ltn",
+	"benchmarks/tabelas.ltn",
+	"compilador/compilador.ltn",
+	"compilador/gerador.ltn",
+	"compilador/lexico.ltn",
+	"compilador/sintaxe.ltn",
+	"../lightning_playground/examples/00_bem_vindo.ltn",
+	"../lightning_playground/examples/01_tabelas.ltn",
+	"../lightning_playground/examples/02_closures.ltn",
+	"../lightning_playground/examples/03_option_result.ltn",
+	"../lightning_playground/examples/04_tarefas.ltn",
+	"../lightning_playground/examples/05_erro.ltn"
+]
+
+for (var i = 0; i < arquivos:size(); i++) {
+	var fonte = file.load(arquivos[i]):unwrap()
+	var r = compilador.compilar(fonte, "ir_of")
+	if (r:is_error()) {
+		assert(r:get_error(), "", "compilador em Celeste recusou " .. arquivos[i])
+	} else {
+		var meu = compilador.sem_posicoes(r:unwrap())
+		var dele = compilador.sem_posicoes(ir.of(fonte))
+		assert(meu == dele, true, "IR diferente do C# em " .. arquivos[i])
+	}
+}
+
+return assert_counter.get_error_counter()
