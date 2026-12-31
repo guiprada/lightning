@@ -458,7 +458,12 @@ function gera_chamada(n) {
 		carrega_indices(ix)
 		emite("GET", ix:size(), 0, 0, n)
 	}
-	emite("CALL", 0, 0, 0, n)
+	// o número de argumentos; numa chamada de método o objeto vai como self
+	var argc = args:size()
+	if (ix:size() > 0) {
+		if (ix[ix:size() - 1].modo == "metodo") { argc = argc + 1 }
+	}
+	emite("CALL", argc, 0, 0, n)
 	if (!vazio(chamadas[0].indices)) {
 		carrega_indices(chamadas[0].indices)
 		emite("GET", chamadas[0].indices:size(), 0, 0, n)
@@ -473,7 +478,7 @@ function gera_chamada(n) {
 			j = j - 1
 		}
 		emite("POP_STASH", 0, 0, 0, n)
-		emite("CALL", 0, 0, 0, n)
+		emite("CALL", mais:size(), 0, 0, n)
 		if (!vazio(chamadas[c].indices)) {
 			carrega_indices(chamadas[c].indices)
 			emite("GET", chamadas[c].indices:size(), 0, 0, n)
@@ -571,7 +576,7 @@ gera_expr = function(n) {
 // Escreve como lightning/Chunk/ChunkText.cs, para os dois textos poderem ser
 // comparados linha a linha.
 
-var com_um_operando = ["LOAD_DATA", "ADD_IMMEDIATE", "SUBTRACT_IMMEDIATE", "MULTIPLY_IMMEDIATE",
+var com_um_operando = ["CALL", "LOAD_DATA", "ADD_IMMEDIATE", "SUBTRACT_IMMEDIATE", "MULTIPLY_IMMEDIATE",
 	"LESS_IMMEDIATE", "LESS_EQUALS_IMMEDIATE", "GREATER_IMMEDIATE", "GREATER_EQUALS_IMMEDIATE",
 	"EQUALS_IMMEDIATE", "NOT_EQUALS_IMMEDIATE", "LOAD_GLOBAL", "LOAD_UPVALUE", "LOAD_INTRINSIC",
 	"JUMP", "JUMP_IF_NOT_TRUE", "JUMP_BACK", "RETURN_SET", "GET", "NEW_TABLE", "NEW_LIST"]

@@ -300,5 +300,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   talvez mereçam mudar: `slice` de lista inclui o último índice e tira os itens
   da lista, ao contrário do `slice` de string, e `split` de string corta a
   própria string.
+- 31/12: `CALL` passa a levar o número de argumentos (no compilador em C#, no
+  compilador em Celeste e no IR: `CALL 2`). A VM confere com a aridade da função
+  ou do intrínseco: chamar com argumentos a mais ou a menos agora é erro
+  ("Function soma takes 2 argument(s), called with 3"); antes, a função pegava
+  valores de quem chamou ou deixava sobras na pilha. O `.ltnc` foi para a versão
+  2; IR antigo sem o número continua sendo lido, sem conferência. Testes em
+  `erros/17` a `19`. Isso também abre caminho para o JIT passar os argumentos
+  direto, sem a pilha da VM.
 - Próximo: closures no JIT, laços do corpo principal, IL direto e
   especialização de tipos (ver `docs/jit.md`).

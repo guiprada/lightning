@@ -556,13 +556,15 @@ namespace lightningVM
 
         // CALL from compiled code: the callable is on the stack top, the
         // arguments below it; returns the result.
-        public Unit JitCall()
+        public Unit JitCall(int p_argc)
         {
             Unit this_callable = stack.Pop();
             UnitType this_type = this_callable.UnitType;
             if (this_type == UnitType.Function)
             {
                 FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
+                if (p_argc != this_func.Arity && p_argc != ChunkText.CallArgsUnknown)
+                    ArgumentCountError(this_func, p_argc);
                 if (jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func)))
                 {
                     jitDepth++;
@@ -575,6 +577,8 @@ namespace lightningVM
             if (this_type == UnitType.Closure)
             {
                 ClosureUnit this_closure = (ClosureUnit)this_callable.heapUnitValue;
+                if (p_argc != this_closure.Function.Arity && p_argc != ChunkText.CallArgsUnknown)
+                    ArgumentCountError(this_closure.Function, p_argc);
                 upValues.PushEnv();
                 foreach (UpValueUnit u in this_closure.UpValues)
                     upValues.Add(u);
@@ -583,6 +587,8 @@ namespace lightningVM
             if (this_type == UnitType.Intrinsic)
             {
                 IntrinsicUnit this_intrinsic = (IntrinsicUnit)this_callable.heapUnitValue;
+                if (p_argc != this_intrinsic.Arity && p_argc != ChunkText.CallArgsUnknown)
+                    ArgumentCountError(this_intrinsic.Name, this_intrinsic.Arity, p_argc);
                 Unit result;
                 if (parallelVM && this_intrinsic.LocksTarget && this_intrinsic.Arity > 0)
                 {
@@ -605,6 +611,20 @@ namespace lightningVM
             }
             Error("Trying to call " + this_callable.UnitType);
             return new Unit(UnitType.Void);
+        }
+
+        void ArgumentCountError(FunctionUnit p_function, int p_argc)
+        {
+            ArgumentCountError("Function " + p_function.Name, p_function.Arity, p_argc);
+        }
+
+        // A call with the wrong number of arguments used to take whatever was
+        // on the stack, or leave the extra ones there.
+        void ArgumentCountError(string p_name, int p_arity, int p_argc)
+        {
+            string message = p_name + " takes " + p_arity + " argument(s), called with " + p_argc;
+            Logger.LogLine("VM Error: " + CurrentInstructionPositionDataString() + message, Defaults.Config.VMLogFile);
+            throw new Exception(message);
         }
 
         // Runs an interpreted function (its arguments on the stack) from
@@ -1433,6 +1453,8 @@ namespace lightningVM
                             if (this_type == UnitType.Function)
                             {
                                 FunctionUnit this_func = (FunctionUnit)this_callable.heapUnitValue;
+                                if (instruction.opA != this_func.Arity && instruction.opA != ChunkText.CallArgsUnknown)
+                                    ArgumentCountError(this_func, instruction.opA);
 
                                 if (Jit.Enabled && jitDepth < Jit.MaxDepth && (this_func.Jitted != null || Jit.Warm(this_func)))
                                 {
@@ -1451,6 +1473,8 @@ namespace lightningVM
                             else if (this_type == UnitType.Closure)
                             {
                                 ClosureUnit this_closure = (ClosureUnit)this_callable.heapUnitValue;
+                                if (instruction.opA != this_closure.Function.Arity && instruction.opA != ChunkText.CallArgsUnknown)
+                                    ArgumentCountError(this_closure.Function, instruction.opA);
 
                                 upValues.PushEnv();
 
@@ -1467,6 +1491,8 @@ namespace lightningVM
                             else if (this_type == UnitType.Intrinsic)
                             {
                                 IntrinsicUnit this_intrinsic = (IntrinsicUnit)this_callable.heapUnitValue;
+                                if (instruction.opA != this_intrinsic.Arity && instruction.opA != ChunkText.CallArgsUnknown)
+                                    ArgumentCountError(this_intrinsic.Name, this_intrinsic.Arity, instruction.opA);
                                 Unit result;
                                 if (parallelVM && this_intrinsic.LocksTarget && this_intrinsic.Arity > 0)
                                 {

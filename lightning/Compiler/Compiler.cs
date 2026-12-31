@@ -757,8 +757,12 @@ namespace lightningCompiler
 				Add(OpCode.GET, (Operand)p_node.Variable.Indexes.Count, p_node.PositionData);
 			}
 
-			// Call
-			Add(OpCode.CALL, p_node.PositionData);
+			// Call: opA is the number of arguments on the stack (a method
+			// call also passes the receiver as self)
+			int first_argc = p_node.Calls[0].Arguments.Count;
+			if (p_node.Variable.Indexes.Count > 0 && p_node.Variable.Indexes[p_node.Variable.Indexes.Count - 1].AccessType == VarAccessType.COLON)
+				first_argc++;
+			Add(OpCode.CALL, (Operand)first_argc, p_node.PositionData);
 			// Does it have IndexedAccess?
 			if (p_node.Calls[0].Indexes != null)
 			{
@@ -775,7 +779,7 @@ namespace lightningCompiler
 					ChunkIt(p_node.Calls[i].Arguments[j]);
 
 				Add(OpCode.POP_STASH, p_node.PositionData);
-				Add(OpCode.CALL, p_node.PositionData);
+				Add(OpCode.CALL, (Operand)p_node.Calls[i].Arguments.Count, p_node.PositionData);
 
 				if (p_node.Calls[i].Indexes != null)
 				{

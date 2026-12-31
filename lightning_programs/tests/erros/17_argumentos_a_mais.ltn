@@ -1,0 +1,4 @@
+// espera: Function soma takes 2 argument(s), called with 3
+// Chamar uma função com argumentos a mais é erro (antes, o que sobrava ficava na pilha).
+function soma(a, b) { return a + b }
+return soma(1, 2, 3)

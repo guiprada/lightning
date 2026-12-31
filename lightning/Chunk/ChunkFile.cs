@@ -41,7 +41,7 @@ namespace lightningChunk
     {
         public const string Extension = ".ltnc";
         private static readonly byte[] magic = Encoding.ASCII.GetBytes("LTNC");
-        public const ushort Version = 1;
+        public const ushort Version = 2; // 2: CALL carries its argument count
 
         private const byte TagFloat = 0;
         private const byte TagInteger = 1;

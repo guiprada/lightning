@@ -83,7 +83,7 @@ parâmetros da pilha na ordem (o arquivo inteiro, que devolve 5):
         LOAD_DATA 1                ; 2   (b)
         LOAD_DATA 2                ; 7   (a)
         LOAD_GLOBAL sub
-        CALL                       ; sub(7, 2)
+        CALL 2                     ; sub(7, 2)
         RETURN                     ; valor de retorno do programa
         EXIT
     .end
@@ -127,7 +127,7 @@ Pilha: o que a instrução tira → o que põe. Atribuições: o operando de mod
 | `JUMP r`, `JUMP_BACK r` | rótulo | |
 | `JUMP_IF_NOT_TRUE r` | rótulo | cond → |
 | `OPEN_ENV`, `CLOSE_ENV` | | abre / fecha um bloco de variáveis |
-| `CALL` | | args (do último ao primeiro), função → resultado |
+| `CALL` | n | n args (do último ao primeiro), função → resultado. `n` é o número de argumentos (numa chamada de método conta o objeto); se não bater com a aridade da função, é erro. Um `CALL` sem número, de IR antigo, não é conferido. |
 | `RETURN_SET r` | rótulo do fim da função | |
 | `RETURN` | | volta ao rótulo de `RETURN_SET` |
 | `CLOSE_FUNCTION`, `CLOSE_CLOSURE` | | sai da função |

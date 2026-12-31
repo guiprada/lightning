@@ -424,7 +424,7 @@ namespace lightningVM
                     case OpCode.NOT_EQUALS_IMMEDIATE: Immediate("NeI"); break;
                     case OpCode.CALL:
                         Flush();
-                        Push(Call(vm, "JitCall"));
+                        Push(Call(vm, "JitCall", Int(ins.opA)));
                         break;
                     default:
                         rejectReason = ins.opCode.ToString();

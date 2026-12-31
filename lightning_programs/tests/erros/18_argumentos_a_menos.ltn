@@ -1,0 +1,5 @@
+// espera: Function soma takes 2 argument(s), called with 1
+// Chamar uma função com argumentos a menos é erro (antes, ela pegava valores de quem chamou).
+function soma(a, b) { return a + b }
+var x = 10
+return soma(1)

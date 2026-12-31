@@ -35,7 +35,7 @@ namespace lightningChunk
     //   .main
     //       LOAD_DATA 0        @1:9
     //       LOAD_GLOBAL write_line
-    //       CALL
+    //       CALL 1                 (the number of arguments)
     //       EXIT
     //   .end
     //
@@ -184,6 +184,8 @@ namespace lightningChunk
                 line.Append(instruction.opCode.ToString());
                 string comment = null;
                 int count = OperandCount(instruction.opCode);
+                if (instruction.opCode == OpCode.CALL && instruction.opA == CallArgsUnknown)
+                    count = 0;
                 int jump_target;
                 if (JumpTarget(instruction, i, out jump_target))
                     line.Append(" L").Append(jump_target);
@@ -232,6 +234,10 @@ namespace lightningChunk
         }
 
         // How many operands each opcode takes, as written in the IR.
+        // CALL's operand when the number of arguments is not known (IR from
+        // before it was recorded); the VM then does not check it.
+        public const Operand CallArgsUnknown = Operand.MaxValue;
+
         public static int OperandCount(OpCode p_opCode)
         {
             switch (p_opCode)
@@ -256,6 +262,7 @@ namespace lightningChunk
                 case OpCode.GET:
                 case OpCode.NEW_TABLE:
                 case OpCode.NEW_LIST:
+                case OpCode.CALL:
                     return 1;
                 case OpCode.ASSIGN_GLOBAL:
                 case OpCode.ASSIGN_UPVALUE:
@@ -671,6 +678,12 @@ namespace lightningChunk
                     Operand[] operands = new Operand[3];
                     bool is_jump = op == OpCode.JUMP || op == OpCode.JUMP_IF_NOT_TRUE || op == OpCode.JUMP_BACK || op == OpCode.RETURN_SET;
                     int count = OperandCount(op);
+                    if (op == OpCode.CALL && t.AtEnd)
+                    {
+                        // IR written before CALL carried its argument count
+                        count = 0;
+                        operands[0] = CallArgsUnknown;
+                    }
                     for (int k = 0; k < count; k++)
                     {
                         string word = t.Word();
