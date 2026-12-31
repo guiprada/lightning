@@ -534,9 +534,14 @@ namespace lightningVM
         public Unit JitGlobal(int p_index)
         {
             if (parallelVM == true)
-                lock (globals.LockAt(p_index))
-                    return globals.Get(p_index);
+                return JitGlobalLocked(p_index);
             return globals.Get(p_index);
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        Unit JitGlobalLocked(int p_index)
+        {
+            lock (globals.LockAt(p_index))
+                return globals.Get(p_index);
         }
         public Unit JitAssignGlobal(Operand p_address, Operand p_op, Unit p_value)
         {

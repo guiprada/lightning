@@ -337,5 +337,9 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   guarda na entrada, saída lateral quando o tipo muda e reconstrução sem tipos
   depois de 3 recusas. Benchmark `laco`: 345 para 41 ms. Testes novos em
   `lacos_jit.ltn` (troca de tipo no meio, entrada com floats, estouro).
-- Próximo: IL direto (compilar mais rápido) e especialização nas funções (ver
+- 31/12: medi onde vai o tempo de compilar: 95% é o JIT do .NET gerando
+  código de máquina, não a montagem das árvores. IL direto quase não ajudaria;
+  saiu da lista. `LIGHTNING_JIT_STATS` agora separa esses tempos, e
+  `LIGHTNING_JIT_THRESHOLD` e `LIGHTNING_JIT_SIZES` ajudam a medir.
+- Próximo: especialização de tipos nas funções e compilar menos código (ver
   `docs/jit.md`).

@@ -29,7 +29,8 @@ namespace lightningVM
     public static class Jit
     {
         public static bool Enabled = Environment.GetEnvironmentVariable("LIGHTNING_JIT") == "1";
-        public static int Threshold = 2;
+        public static int Threshold =
+            int.TryParse(Environment.GetEnvironmentVariable("LIGHTNING_JIT_THRESHOLD"), out int t) && t > 0 ? t : 2;
         public const int MaxDepth = 200;
 
         // How many functions were compiled and how many were left to the
@@ -45,7 +46,7 @@ namespace lightningVM
                 List<string> parts = new List<string>();
                 foreach (KeyValuePair<string, int> r in Rejected)
                     parts.Add(r.Key + " " + r.Value);
-                return "jit: " + Compiled + " functions and " + LoopsCompiled + " loops compiled (" + GuardRebuilds + " rebuilt without types) in " + CompileMs.ToString("0") + " ms, left to the interpreter: " + (parts.Count == 0 ? "none" : string.Join(", ", parts));
+                return "jit: " + Compiled + " functions and " + LoopsCompiled + " loops compiled (" + GuardRebuilds + " rebuilt without types; loops: tree " + TreeMs.ToString("0") + " ms, compile " + NetCompileMs.ToString("0") + " ms of which .NET JIT " + RyuJitMs.ToString("0") + " ms) in " + CompileMs.ToString("0") + " ms, left to the interpreter: " + (parts.Count == 0 ? "none" : string.Join(", ", parts));
             }
         }
 
@@ -196,6 +197,7 @@ namespace lightningVM
             BuildLoop(p_function, p_back, null);
         }
         public static int GuardRebuilds;
+        public static double TreeMs, NetCompileMs, RyuJitMs;
 
         static void BuildLoop(FunctionUnit p_function, int p_back, VM p_vm)
         {
@@ -216,7 +218,16 @@ namespace lightningVM
             try
             {
                 Expression<Func<VM, int>> lambda = PrepareLoop(p_body, p_back, p_snap, out reason);
+                long built = System.Diagnostics.Stopwatch.GetTimestamp();
+                TimeSpan jit0 = System.Runtime.JitInfo.GetCompilationTime(true);
                 compiled = lambda?.Compile();
+                TimeSpan jit1 = System.Runtime.JitInfo.GetCompilationTime(true);
+                lock (Rejected)
+                {
+                    TreeMs += System.Diagnostics.Stopwatch.GetElapsedTime(started, built).TotalMilliseconds;
+                    NetCompileMs += System.Diagnostics.Stopwatch.GetElapsedTime(built).TotalMilliseconds;
+                    RyuJitMs += (jit1 - jit0).TotalMilliseconds;
+                }
             }
             catch (Exception e)
             {
@@ -732,6 +743,9 @@ namespace lightningVM
                 pending.Clear();
             }
             bool IsLong(Expression p_value) { return p_value.Type == typeof(long); }
+            // shared by every fused comparison and checked assignment
+            ParameterExpression condition = null;
+            ParameterExpression assigned = null;
             Expression Int(int p_value) { return Expression.Constant(p_value); }
             Expression Long(long p_value) { return Expression.Constant(p_value); }
 
@@ -1013,8 +1027,12 @@ namespace lightningVM
                         Expression lhs = PopRaw();
                         test = IsLong(lhs) && IsLong(rhs) ? NativeTest(name, lhs, rhs) : Op(p_op, Box(lhs), Box(rhs));
                     }
-                    ParameterExpression b = Expression.Variable(typeof(bool), "c" + pc);
-                    variables.Add(b);
+                    if (condition == null)
+                    {
+                        condition = Expression.Variable(typeof(bool), "c");
+                        variables.Add(condition);
+                    }
+                    ParameterExpression b = condition;
                     code.Add(Expression.Assign(b, test));
                     Flush();
                     code.Add(Expression.IfThen(Expression.Not(b), Goto(pc + 1 + body[pc + 1].opA)));
@@ -1101,8 +1119,12 @@ namespace lightningVM
                         case VM.DIVISION_ASSIGN: result = Op("OpDiv", Box(local), v); break;
                         default: return false;
                     }
-                    ParameterExpression t = Expression.Variable(U, "r" + pc);
-                    variables.Add(t);
+                    if (assigned == null)
+                    {
+                        assigned = Expression.Variable(U, "r");
+                        variables.Add(assigned);
+                    }
+                    ParameterExpression t = assigned;
                     code.Add(Expression.Assign(t, result));
                     List<Expression> leave = new List<Expression>();
                     foreach (ParameterExpression p in pending)
@@ -1120,6 +1142,8 @@ namespace lightningVM
                     return true;
                 }
             }
+            if (Environment.GetEnvironmentVariable("LIGHTNING_JIT_SIZES") == "1")
+                Console.Error.WriteLine("jit size: " + (is_loop ? "loop" : p_function.Name) + " ins " + (last - first + 1) + " vars " + variables.Count + " exprs " + code.Count);
             if (is_loop)
             {
                 // the code ends in its JUMP_BACK, so it only leaves by exit
@@ -1162,6 +1186,13 @@ namespace lightningVM
     // the same fallbacks.
     public static class JitOps
     {
+        // The slow paths stay out of line, so the compiled code holds only the
+        // fast ones (the .NET JIT is most of the compile time).
+        [MethodImpl(MethodImplOptions.NoInlining)] public static Unit SlowAdd(Unit a, Unit b) { return a + b; }
+        [MethodImpl(MethodImplOptions.NoInlining)] public static Unit SlowSub(Unit a, Unit b) { return a - b; }
+        [MethodImpl(MethodImplOptions.NoInlining)] public static Unit SlowMul(Unit a, Unit b) { return a * b; }
+        [MethodImpl(MethodImplOptions.NoInlining)] public static Unit SlowMulBA(Unit a, Unit b) { return b * a; }
+        [MethodImpl(MethodImplOptions.NoInlining)] public static int SlowCompare(Unit a, Unit b) { return a.CompareTo(b); }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Void() { return new Unit(UnitType.Void); }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1181,39 +1212,39 @@ namespace lightningVM
         {
             if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue + b.integerValue);
             if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue + b.floatValue);
-            return a + b;
+            return SlowAdd(a, b);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Sub(Unit a, Unit b)
         {
             if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue - b.integerValue);
             if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue - b.floatValue);
-            return a - b;
+            return SlowSub(a, b);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Mul(Unit a, Unit b)
         {
             if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue * b.integerValue);
             if (a.IsFloat && b.IsFloat) return new Unit(a.floatValue * b.floatValue);
-            return b * a;
+            return SlowMulBA(a, b);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit OpAdd(Unit a, Unit b)
         {
             if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue + b.integerValue);
-            return a + b;
+            return SlowAdd(a, b);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit OpSub(Unit a, Unit b)
         {
             if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue - b.integerValue);
-            return a - b;
+            return SlowSub(a, b);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit OpMul(Unit a, Unit b)
         {
             if (a.IsInteger && b.IsInteger) return new Unit(a.integerValue * b.integerValue);
-            return a * b;
+            return SlowMul(a, b);
         }
         public static Unit OpDiv(Unit a, Unit b) { return a / b; }
         public static Unit Neg(Unit a) { return -a; }
@@ -1234,7 +1265,7 @@ namespace lightningVM
         {
             if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue >= rhs.integerValue;
             if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue >= rhs.floatValue;
-            return lhs.CompareTo(rhs) >= 0;
+            return SlowCompare(lhs, rhs) >= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Le(Unit lhs, Unit rhs) { return new Unit(LeB(lhs, rhs)); }
@@ -1243,7 +1274,7 @@ namespace lightningVM
         {
             if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue <= rhs.integerValue;
             if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue <= rhs.floatValue;
-            return lhs.CompareTo(rhs) <= 0;
+            return SlowCompare(lhs, rhs) <= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Gt(Unit lhs, Unit rhs) { return new Unit(GtB(lhs, rhs)); }
@@ -1252,7 +1283,7 @@ namespace lightningVM
         {
             if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue > rhs.integerValue;
             if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue > rhs.floatValue;
-            return lhs.CompareTo(rhs) > 0;
+            return SlowCompare(lhs, rhs) > 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit Lt(Unit lhs, Unit rhs) { return new Unit(LtB(lhs, rhs)); }
@@ -1261,7 +1292,7 @@ namespace lightningVM
         {
             if (lhs.IsInteger && rhs.IsInteger) return lhs.integerValue < rhs.integerValue;
             if (lhs.IsFloat && rhs.IsFloat) return lhs.floatValue < rhs.floatValue;
-            return lhs.CompareTo(rhs) < 0;
+            return SlowCompare(lhs, rhs) < 0;
         }
         public static Unit Not(Unit a) { return new Unit(!a.ToBool()); }
         public static Unit And(Unit a, Unit b) { return new Unit(a.ToBool() && b.ToBool()); }
@@ -1290,49 +1321,49 @@ namespace lightningVM
         public static Unit LtI(Unit a, long k)
         {
             if (a.IsInteger) return new Unit(a.integerValue < k);
-            return new Unit(a.CompareTo(new Unit((Integer)k)) < 0);
+            return new Unit(SlowCompare(a, new Unit((Integer)k)) < 0);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool LtIB(Unit a, long k)
         {
             if (a.IsInteger) return a.integerValue < k;
-            return a.CompareTo(new Unit((Integer)k)) < 0;
+            return SlowCompare(a, new Unit((Integer)k)) < 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit LeI(Unit a, long k)
         {
             if (a.IsInteger) return new Unit(a.integerValue <= k);
-            return new Unit(a.CompareTo(new Unit((Integer)k)) <= 0);
+            return new Unit(SlowCompare(a, new Unit((Integer)k)) <= 0);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool LeIB(Unit a, long k)
         {
             if (a.IsInteger) return a.integerValue <= k;
-            return a.CompareTo(new Unit((Integer)k)) <= 0;
+            return SlowCompare(a, new Unit((Integer)k)) <= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit GtI(Unit a, long k)
         {
             if (a.IsInteger) return new Unit(a.integerValue > k);
-            return new Unit(a.CompareTo(new Unit((Integer)k)) > 0);
+            return new Unit(SlowCompare(a, new Unit((Integer)k)) > 0);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool GtIB(Unit a, long k)
         {
             if (a.IsInteger) return a.integerValue > k;
-            return a.CompareTo(new Unit((Integer)k)) > 0;
+            return SlowCompare(a, new Unit((Integer)k)) > 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit GeI(Unit a, long k)
         {
             if (a.IsInteger) return new Unit(a.integerValue >= k);
-            return new Unit(a.CompareTo(new Unit((Integer)k)) >= 0);
+            return new Unit(SlowCompare(a, new Unit((Integer)k)) >= 0);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool GeIB(Unit a, long k)
         {
             if (a.IsInteger) return a.integerValue >= k;
-            return a.CompareTo(new Unit((Integer)k)) >= 0;
+            return SlowCompare(a, new Unit((Integer)k)) >= 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Unit EqI(Unit a, long k)

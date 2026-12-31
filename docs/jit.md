@@ -72,6 +72,8 @@ Variáveis de ambiente:
 | --- | --- |
 | `LIGHTNING_JIT=1` | liga o JIT |
 | `LIGHTNING_JIT_SYNC=1` | compila na hora, na thread do programa (o CI usa) |
+| `LIGHTNING_JIT_THRESHOLD=n` | compila uma função depois de n chamadas (padrão 2) |
+| `LIGHTNING_JIT_SIZES=1` | mostra o tamanho de cada função ou laço compilado |
 | `LIGHTNING_JIT_LOOP_THRESHOLD=n` | compila um laço depois de n voltas (padrão 200; o CI usa 2) |
 | `LIGHTNING_JIT_STATS=1` | no fim, quantas funções foram compiladas, o tempo de compilação e o que ficou com o interpretador |
 
@@ -135,10 +137,22 @@ O mesmo laço de `laco` dentro de uma função compilada: 351 para 54 ms.
 compilações (uns 20 ms cada) dentro dos seus 250 ms; com 5 milhões de chamadas
 num laço só, a VM leva 1.300 ms e o JIT 435 ms.
 
+## Onde vai o tempo de compilar
+
+Medido no bootstrap do compilador (171 funções e 10 laços, compilação na hora):
+montar as árvores de expressão leva uns 14 ms no total; o `Compile()` leva uns
+150 ms nos laços, e 95% disso é o JIT do próprio .NET gerando código de
+máquina (`System.Runtime.JitInfo`). Por isso emitir IL direto quase não
+encurtaria a compilação: o que custa é a quantidade de código que o .NET
+compila (uns 10 a 20 ms para uma função de 500 a 800 instruções). Tirar os
+caminhos lentos de linha (`JitOps.Slow*`) e deixar o .NET decidir o que
+inlinar também não mudou o tempo. `LIGHTNING_JIT_SIZES=1` mostra o tamanho de
+cada coisa compilada.
+
 ## Próximos passos
 
-- emitir IL direto em vez de árvores de expressão: compilar uma função ou um
-  laço leva de 10 a 20 ms hoje, o que pesa em programas curtos ou com muitas
-  funções;
+- compilar menos: esperar mais chamadas antes de compilar uma função
+  (`LIGHTNING_JIT_THRESHOLD`, hoje 2) ou compilar só os trechos quentes de uma
+  função grande;
 - especializar tipos também nas funções compiladas inteiras (hoje só nos
   laços) e para floats.
