@@ -32,6 +32,7 @@ namespace lightningUnit
         // loops the JIT gave up on (hits set to -1).
         public int[] LoopHits;
         public Func<lightningVM.VM, int>[] Loops;
+        public int[] LoopGuardFails;
 
         public void InvalidateJit()
         {
@@ -46,6 +47,7 @@ namespace lightningUnit
                 JitFailed = false;
                 LoopHits = null;
                 Loops = null;
+                LoopGuardFails = null;
             }
         }
 

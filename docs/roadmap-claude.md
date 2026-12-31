@@ -327,5 +327,15 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   escrita de volta antes de chamadas quando uma closure tem upvalue aberto
   nelas). Benchmark `laco`: da VM, uns 360 ms, para uns 65 ms. Teste novo em
   `lacos_jit.ltn` para o upvalue aberto.
-- Próximo: especializar tipos (inteiros sem caixa) e IL direto (ver
+- 31/12: li o código da LuaJIT (pedido do Gui): `lj_record.c` (especializa
+  cada valor pelo tipo que ele tem na hora de gravar, com guarda),
+  `lj_snap.c` (snapshots para voltar ao interpretador), `lj_opt_narrow.c`
+  (estreitar números para inteiros), `lj_opt_loop.c` (desenrolar o laço uma
+  vez para tirar o invariante) e `lj_trace.c` (contador quente, penalidade e
+  lista negra). Trouxe a especialização com guarda: nos laços compilados, as
+  variáveis que guardam inteiros quando o laço fica quente viram `long`, com
+  guarda na entrada, saída lateral quando o tipo muda e reconstrução sem tipos
+  depois de 3 recusas. Benchmark `laco`: 345 para 41 ms. Testes novos em
+  `lacos_jit.ltn` (troca de tipo no meio, entrada com floats, estouro).
+- Próximo: IL direto (compilar mais rápido) e especialização nas funções (ver
   `docs/jit.md`).

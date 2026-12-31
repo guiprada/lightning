@@ -1350,12 +1350,17 @@ namespace lightningVM
                     case OpCode.JUMP_BACK:
                         if (Jit.Enabled && jitDepth < Jit.MaxDepth)
                         {
-                            Func<VM, int> loop = Jit.WarmLoop(instructions.ExecutingFunction, IP);
+                            FunctionUnit loop_function = instructions.ExecutingFunction;
+                            Func<VM, int> loop = Jit.WarmLoop(loop_function, IP, this);
                             if (loop != null)
                             {
+                                int header = IP - instruction.opA;
                                 jitDepth++;
-                                IP = (Operand)loop(this);
+                                int next = loop(this);
                                 jitDepth--;
+                                if (next == header)
+                                    Jit.LoopGuardFailed(loop_function, IP, this);
+                                IP = (Operand)next;
                                 break;
                             }
                         }

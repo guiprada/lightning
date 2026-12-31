@@ -106,4 +106,48 @@ assert(depois, 300, "laço depois de um erro")
     assert(acumulado, 125250 + 100 * 249, "closure lê a variável do laço")
 }
 
+// variáveis inteiras viram longs no laço compilado: uma atribuição que muda o
+// tipo no meio do laço tem que continuar certa
+{
+    var y = 0
+    var passos = 0
+    for (var w = 0; w < 600; w++)
+    {
+        passos = passos + 1
+        if (w < 400)
+            y = y + 1
+        else
+            y = "fim " .. w
+    }
+    assert(passos, 600, "passos com troca de tipo")
+    assert(y, "fim 599", "inteiro que vira string no meio do laço")
+}
+
+// o mesmo laço entra de novo com outro tipo: a primeira vez com inteiros, as
+// outras com floats (a guarda de entrada recusa e o laço é refeito sem a
+// especialização)
+function soma_ate(inicio, passo, n)
+{
+    var acc = inicio
+    var cont = 0
+    while (cont < n)
+    {
+        acc = acc + passo
+        cont = cont + 1
+    }
+    return acc
+}
+assert(soma_ate(0, 2, 500), 1000, "laço com inteiros")
+for (var z = 0; z < 6; z++)
+    assert(soma_ate(0.5, 2.0, 300), 600.5, "laço com floats, rodada " .. z)
+assert(soma_ate(1, 2, 300), 601, "laço com inteiros de novo")
+
+// estouro de inteiro dá a volta, como na VM
+{
+    var grande = 9223372036854775000
+    for (var g = 0; g < 300; g++)
+        grande = grande + 10
+    assert(grande, -9223372036854773616, "estouro de inteiro")
+}
+
 return assert_counter.get_error_counter()

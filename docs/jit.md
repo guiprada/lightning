@@ -45,6 +45,22 @@ closure tem um upvalue aberto numa delas (o laço confere ao entrar), elas
 também voltam para a VM antes de cada chamada e são lidas de novo depois, para
 a closure ver e mudar o valor certo.
 
+Inteiros sem caixa, com a ideia da LuaJIT (especializar pelo tipo que o
+valor tem quando o laço fica quente, com guardas): quando um laço fica quente,
+o JIT olha o que as variáveis de fora guardam naquele momento. As que guardam
+inteiros, sem upvalue aberto, e as constantes inteiras que o laço carrega
+viram `long` .NET, com soma, subtração, multiplicação e comparações de
+inteiros direto (dando a volta no estouro, como a VM). Ao entrar, o laço
+confere que elas ainda guardam inteiros; se não, devolve o primeiro pc do
+laço e o interpretador segue, e depois de 3 recusas o laço é refeito sem a
+especialização (`Jit.LoopGuardFailed`). Uma atribuição que dá outro tipo a uma
+dessas variáveis no meio do laço sai dele ali mesmo: os valores voltam para a
+VM, o valor novo vai para a variável e para a pilha, e o interpretador
+continua na instrução seguinte (a "saída lateral" da LuaJIT, sem precisar de
+snapshot, porque o laço já trabalha sobre os envs da VM). O que a VM guarda
+quando o laço fica quente é lido na thread do programa (`TakeSnapshot`); o
+laço é montado e compilado no pool.
+
 Uma comparação seguida de `JUMP_IF_NOT_TRUE` vira um único teste num `bool`
 .NET, sem criar o `Bool` da Celeste. Com o JIT ligado, o compilador de
 expressões é carregado numa thread do pool logo no início, enquanto o
@@ -99,17 +115,20 @@ benchmark `closures` não muda, porque o laço que chama está no corpo principa
 Com a compilação de laços, o mesmo programa com a chamada longa ainda no
 interpretador cai de 477 para 310 ms.
 
-Laços compilados onde rodam, com as variáveis do laço em variáveis .NET
-(31/12, máquina carregada, 5 rodadas):
+Com os inteiros sem caixa (31/12, 5 rodadas):
 
 | Benchmark | VM | JIT |
 | --- | --- | --- |
-| `laco` | 359 a 586 ms | 63 a 94 ms |
-| `fib` | 266 a 315 ms | 150 a 191 ms |
-| `metodos` | 388 a 459 ms | 343 a 449 ms |
-| `tabelas` | 369 a 449 ms | 348 a 383 ms |
-| `strings` | 130 a 165 ms | 136 a 234 ms |
-| `closures` | 253 a 345 ms | 280 a 338 ms |
+| `laco` | 339 a 352 ms | 40 a 43 ms |
+| `fib` | 251 a 254 ms | 138 a 140 ms |
+| `metodos` | 370 a 377 ms | 330 a 335 ms |
+| `tabelas` | 358 a 381 ms | 276 a 341 ms |
+| `closures` | 238 a 246 ms | 224 a 230 ms |
+| `strings` | 119 a 128 ms | 129 a 136 ms |
+
+O mesmo laço de `laco` (3 milhões de voltas) em outras linguagens, na mesma
+máquina: Python 298 ms, Node 21 ms, Go 2 ms. Na Celeste, uns 30 dos 41 ms
+ainda são a compilação, que roda enquanto o interpretador começa o laço.
 
 O mesmo laço de `laco` dentro de uma função compilada: 351 para 54 ms.
 `closures` faz 1 milhão de chamadas em 2.000 laços curtos e ainda paga as
@@ -121,5 +140,5 @@ num laço só, a VM leva 1.300 ms e o JIT 435 ms.
 - emitir IL direto em vez de árvores de expressão: compilar uma função ou um
   laço leva de 10 a 20 ms hoje, o que pesa em programas curtos ou com muitas
   funções;
-- especializar tipos: quando uma variável só recebe inteiros, guardar um `long`
-  em vez de um `Unit`.
+- especializar tipos também nas funções compiladas inteiras (hoje só nos
+  laços) e para floats.
