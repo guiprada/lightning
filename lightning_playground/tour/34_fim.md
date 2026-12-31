@@ -7,8 +7,10 @@ Isso é o essencial da Celeste. Para ir além:
 - A aba **A linguagem** resume a sintaxe, e **Gramática** mostra a gramática.
 - O código está em github.com/guiprada/lightning, no branch `main-claude`.
 
-A próxima etapa é um JIT, que transforma o IR em código nativo, e uma IDE no
-navegador com imagem, como a do Smalltalk.
+Fora do navegador, o interpretador também tem um JIT, que transforma as
+funções mais chamadas em código nativo (ligue com `LIGHTNING_JIT=1`). As
+próximas etapas são deixá-lo mais rápido e uma IDE no navegador com imagem,
+como a do Smalltalk.
 
 ```celeste
 write_line("Até a próxima!")

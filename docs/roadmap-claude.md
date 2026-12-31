@@ -293,5 +293,12 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   função ficou 4 vezes mais rápido, `fib` 1,2 a 1,4 vez; os benchmarks com o
   laço no corpo principal não mudam. A VM ganhou `ExecGet`, `ExecSet`,
   `AssignGlobal`, `ExecNewTable` e `ExecNewList`, usados pelos dois.
+- 31/12: o tour ganhou uma parte de biblioteca (pedido do Gui): mais métodos
+  de string e de tabela, tuplas e nuplas, caracteres, `rand` e `time`, `file`,
+  `eval` e o ambiente. São 35 lições. `char.is_alpha` e `char.is_digit` agora
+  aceitam um `Char` além de uma string. Duas coisas que o tour mostra e que
+  talvez mereçam mudar: `slice` de lista inclui o último índice e tira os itens
+  da lista, ao contrário do `slice` de string, e `split` de string corta a
+  própria string.
 - Próximo: closures no JIT, laços do corpo principal, IL direto e
   especialização de tipos (ver `docs/jit.md`).

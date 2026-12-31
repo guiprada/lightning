@@ -14,6 +14,9 @@ namespace lightningPrelude
 
             Unit IsAlpha(VM p_vm)
             {
+                // a Char ('a') or the first letter of a String ("abc")
+                if (p_vm.GetUnit(0).UnitType == UnitType.Char)
+                    return new Unit(Char.IsLetter(p_vm.GetChar(0)));
                 string input_string = p_vm.GetString(0);
                 if (1 <= input_string.Length)
                 {
@@ -31,6 +34,9 @@ namespace lightningPrelude
 
             Unit IsDigit(VM p_vm)
             {
+                // a Char ('a') or the first letter of a String ("abc")
+                if (p_vm.GetUnit(0).UnitType == UnitType.Char)
+                    return new Unit(Char.IsDigit(p_vm.GetChar(0)));
                 string input_string = p_vm.GetString(0);
                 if (1 <= input_string.Length)
                 {
