@@ -131,10 +131,28 @@ Pilha: o que a instrução tira → o que põe. Atribuições: o operando de mod
 ## Erros
 
 O leitor recusa, com o número da linha, opcode ou nome desconhecido, rótulo
-que não existe ou na direção errada, número fora de 0..65535, `.data` fora de
-ordem e endereço de dado que não existe. Os testes em `tests/erros/09` a `12`
-cobrem esses casos, e `tests/ir/soma.ltna` é um programa escrito à mão.
+que não existe ou na direção errada, número fora de 0..65535 e `.data` fora de
+ordem. Depois de ler, `ChunkVerifier` (em `lightning/Chunk/ChunkVerifier.cs`)
+segue o fluxo de cada corpo e recusa:
 
-A VM ainda confia no IR para o resto: uma pilha desequilibrada ou um
-endereço de variável errado dá erro na hora de rodar, não na leitura.
-Verificar a pilha na leitura é o próximo passo.
+- salto para fora do corpo;
+- `OPEN_ENV`/`CLOSE_ENV` desequilibrados: fechar mais do que abriu, ou chegar
+  ao mesmo ponto com um número diferente de blocos abertos por dois caminhos;
+- `LOAD_VARIABLE`/`ASSIGN_VARIABLE` subindo mais blocos do que os abertos, e
+  `DECLARE_VARIABLE` fora de bloco;
+- função que não começa com `OPEN_ENV`, `RETURN_SET`, cujo `RETURN_SET` não
+  aponta para a última instrução, ou que não termina em `CLOSE_FUNCTION`
+  (`CLOSE_CLOSURE` num closure); `.main` que não termina em `EXIT`; caminho
+  que passa do fim;
+- dado, global, intrínseca ou upvalue que não existe, `DECLARE_FUNCTION` de
+  algo que não é função, e modo de atribuição fora de 0..4.
+
+A mesma verificação vale para arquivos `.ltnc`. Tudo o que o compilador gera
+passa (os testes, benchmarks e exemplos).
+
+A profundidade da pilha não é verificada: `CALL` consome tantos argumentos
+quanto a aridade da função chamada, e isso só se sabe ao rodar. Uma pilha
+desequilibrada ainda aparece como erro durante a execução.
+
+Os testes `tests/erros/09` a `16` cobrem os erros, e `tests/ir/soma.ltna` e
+`tests/ir/funcoes.ltna` são programas escritos à mão.

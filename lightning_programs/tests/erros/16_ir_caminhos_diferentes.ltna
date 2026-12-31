@@ -1,0 +1,12 @@
+; espera: OPEN_ENV/CLOSE_ENV unbalanced
+.celeste-ir 1
+.module "tests.erros.16_ir_caminhos_diferentes"
+.main
+    LOAD_TRUE
+    JUMP_IF_NOT_TRUE depois
+    OPEN_ENV
+depois:
+    LOAD_TRUE
+    RETURN
+    EXIT
+.end

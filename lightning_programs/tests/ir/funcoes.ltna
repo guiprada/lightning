@@ -1,0 +1,45 @@
+.celeste-ir 1
+; Escrito à mão: uma função com dois parâmetros, uma variável local e uma tabela.
+;   function area(largura, altura) { var a = largura * altura; return a }
+;   var r = [nome: "sala", area: area(4, 5)]
+;   return r.area - 20
+.module "tests.ir.funcoes"
+.global "area"
+.global "r"
+.function 0 "area" arity 2
+    OPEN_ENV
+    RETURN_SET fim
+    DECLARE_VARIABLE                ; largura (endereço 0)
+    DECLARE_VARIABLE                ; altura  (endereço 1)
+    LOAD_VARIABLE 0 0
+    LOAD_VARIABLE 1 0
+    MULTIPLY
+    DECLARE_VARIABLE                ; a (endereço 2)
+    LOAD_VARIABLE 2 0
+    RETURN
+fim:
+    CLOSE_FUNCTION
+.end
+.data 1 string "nome"
+.data 2 string "sala"
+.data 3 string "area"
+.data 4 int 5
+.data 5 int 4
+.main
+    DECLARE_FUNCTION 0 0 0          ; area vira global
+    LOAD_DATA 1                     ; "nome"
+    LOAD_DATA 2                     ; "sala"
+    LOAD_DATA 3                     ; "area"
+    LOAD_DATA 4                     ; 5 (altura: argumentos do último para o primeiro)
+    LOAD_DATA 5                     ; 4 (largura)
+    LOAD_GLOBAL area
+    CALL
+    NEW_TABLE 2                     ; [nome: "sala", area: 20]
+    DECLARE_GLOBAL                  ; r
+    LOAD_GLOBAL r
+    LOAD_DATA 3
+    GET 1                           ; r.area
+    SUBTRACT_IMMEDIATE 20
+    RETURN
+    EXIT
+.end

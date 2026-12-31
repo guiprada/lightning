@@ -1,0 +1,7 @@
+; espera: CLOSE_ENV with no open block
+.celeste-ir 1
+.module "tests.erros.13_ir_bloco_desequilibrado"
+.main
+    CLOSE_ENV
+    EXIT
+.end

@@ -1,0 +1,14 @@
+; espera: a function must end with CLOSE_FUNCTION
+.celeste-ir 1
+.module "tests.erros.15_ir_funcao_sem_fim"
+.function 0 "f" arity 0
+    OPEN_ENV
+    RETURN_SET fim
+    LOAD_TRUE
+    RETURN
+fim:
+    EXIT
+.end
+.main
+    EXIT
+.end

@@ -1,0 +1,13 @@
+; espera: only 1 block(s) are open here
+.celeste-ir 1
+.module "tests.erros.14_ir_variavel_fora_do_bloco"
+.data 0 int 1
+.main
+    OPEN_ENV
+    LOAD_DATA 0
+    DECLARE_VARIABLE
+    LOAD_VARIABLE 0 1
+    POP
+    CLOSE_ENV
+    EXIT
+.end

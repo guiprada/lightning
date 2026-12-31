@@ -271,7 +271,12 @@ namespace lightningChunk
                     CheckBody(((ClosureUnit)unit.heapUnitValue).Function.Body, data_size, ((ClosureUnit)unit.heapUnitValue).Function.Name);
             }
 
-            return new Chunk(module_name, p_prelude, body, positions, data, globals);
+            Chunk chunk = new Chunk(module_name, p_prelude, body, positions, data, globals);
+            List<string> problems = ChunkVerifier.Verify(chunk);
+            if (problems.Count > 0)
+                throw new InvalidDataException("Compiled file is damaged: " + string.Join(" | ", problems.GetRange(0, Math.Min(3, problems.Count)))
+                    + (problems.Count > 3 ? " | (+" + (problems.Count - 3) + " more)" : ""));
+            return chunk;
         }
 
         private static void CheckPreludeSignature(BinaryReader r, Library p_prelude)

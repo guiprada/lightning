@@ -561,7 +561,12 @@ namespace lightningChunk
                         : unit.UnitType == UnitType.Closure ? ((ClosureUnit)unit.heapUnitValue).Function : null;
                     if (f != null) CheckDataAddresses(f.Body, data.Count, f.Name);
                 }
-                return new Chunk(module_name, prelude, main_body, main_positions, data, globals);
+                Chunk chunk = new Chunk(module_name, prelude, main_body, main_positions, data, globals);
+                List<string> problems = ChunkVerifier.Verify(chunk);
+                if (problems.Count > 0)
+                    throw new FormatException("IR: " + string.Join(" | ", problems.GetRange(0, Math.Min(3, problems.Count)))
+                        + (problems.Count > 3 ? " | (+" + (problems.Count - 3) + " more)" : ""));
+                return chunk;
             }
 
             private void CheckIndex(int p_index, int p_expected)

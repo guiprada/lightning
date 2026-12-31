@@ -218,9 +218,14 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   testes (o modo `--compilado` confere). Testes novos: `ir/soma.ltna`, um laço
   escrito à mão, e `erros/09` a `12` (rótulo, opcode e nome desconhecidos,
   dado inexistente). O executor agora também roda arquivos `.ltna`.
-- Próximo: verificar a pilha ao ler IR (para um IR gerado errado falhar na
-  leitura, não no meio da execução) e começar a Fase 5, o compilador onboard
-  gerando IR. Na velocidade, o que ainda pesa é o despacho de
+- 31/12: verificação na leitura (`ChunkVerifier`), para IR e `.ltnc`: saltos,
+  blocos `OPEN_ENV`/`CLOSE_ENV` em todos os caminhos, acesso a variáveis, forma
+  das funções e números de dado, global, intrínseca e upvalue (lista em
+  `docs/ir.md`). Os 54 programas que o compilador gera a partir dos testes,
+  benchmarks e exemplos passam sem nenhum alarme falso. A profundidade da
+  pilha fica de fora porque a aridade de `CALL` só é conhecida ao rodar.
+  Testes novos: `erros/13` a `16` e `ir/funcoes.ltna`.
+- Próximo: começar a Fase 5, o compilador onboard gerando IR. Na velocidade, o que ainda pesa é o despacho de
   `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com `CalculateEnvShift` e as chamadas de
   função. Na velocidade, o
   que ainda pesa é o despacho de `LOAD_VARIABLE`/`ASSIGN_VARIABLE` com
