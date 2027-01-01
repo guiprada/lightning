@@ -390,3 +390,9 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   VM com o compilador carregado e só chama `compilar` de novo. No runtime do
   playground, um `#lang lisp` pequeno cai de 194 para 13 ms a partir da
   segunda execução (a primeira ainda carrega o compilador).
+- 01/01: chamadas de método mais baratas: `t:m()` emite só `DUP` em vez da
+  volta pelo stash, as chaves de texto das tabelas não fazem mais boxing a cada
+  busca, e um bloco que não declara nada não abre ambiente (os dois compiladores
+  seguem a mesma regra). Benchmark `metodos`: mediana de 347 para 273 ms;
+  `tabelas` de 320 para 281 ms. No runtime AOT do playground, uma volta de
+  `t:push(i)` caiu de 1,06 para 0,74 µs.

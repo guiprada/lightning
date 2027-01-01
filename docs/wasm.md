@@ -171,5 +171,10 @@ lista (`s = s + t[i]` com `t:size()` no teste) em 0,32 µs. Com duas voltas ao
 compensa se o wasm ler a lista direto da sua memória, o que pede copiar a
 lista para lá e saber quando ela muda.
 
-No mesmo teste, montar a lista com `t:push(i)` custa 1,5 µs por item: a chamada
-de método da VM é o que pesa em programas com tabelas.
+No mesmo teste, montar a lista com `t:push(i)` custava 1,5 µs por item: a
+chamada de método da VM é o que pesa em programas com tabelas. Depois de
+803ed63 e 6dd3176 (a chamada de método sem a volta pelo stash, as chaves de
+texto sem boxing e os corpos de laço sem ambiente próprio), com outro teste
+(200 mil voltas, no Node, AOT): uma volta de `t:push(i)` caiu de 1,06 para
+0,74 µs, uma de `s = s + t:size()` de 1,10 para 0,79 µs e o laço vazio de 0,38
+para 0,27 µs.
