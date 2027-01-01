@@ -141,6 +141,7 @@ public static partial class Playground
         string dir = Path.GetDirectoryName(p_path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         File.WriteAllText(p_path, p_source);
+        LangCompiler.Forget(); // the compiler written in Celeste may be among them
     }
 
     // Runs a program and returns everything it printed, then one last line

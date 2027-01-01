@@ -375,5 +375,13 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   pelos tipos da chamada (`FunctionUnit.Natives`). `math.pi`, `math.e` e
   `math.sqroot` entram quando a tabela `math` não pode mudar. Mandelbrot de
   80 por 40 no runtime do playground: 1672 ms na VM, 85 ms no wasm.
-- Próximo: textos e tabelas no wasm, chamando a VM por imports; no JIT,
-  compilar menos código nas funções grandes.
+- 31/12: `math.sin` e as outras no wasm pelo `Math` do .NET (mesmos dígitos
+  da VM); `LIGHTNING_AOT=1` no build do playground (VM 3 a 4 vezes mais rápida
+  no navegador). Textos e tabelas no wasm ficaram para quando houver tipos
+  vistos na execução (cada operação voltaria ao .NET por uns 0,4 µs).
+- 01/01: `#lang` mais rápido: o código de uma linguagem nova já roda no mesmo
+  JIT e wasm que a Celeste (o IR é o mesmo); o que pesava era carregar o
+  compilador escrito em Celeste a cada programa. `LangCompiler` agora guarda a
+  VM com o compilador carregado e só chama `compilar` de novo. No runtime do
+  playground, um `#lang lisp` pequeno cai de 194 para 13 ms a partir da
+  segunda execução (a primeira ainda carrega o compilador).
