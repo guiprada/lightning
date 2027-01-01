@@ -13,15 +13,17 @@
   const FORMAT = 'celeste-imagem';
 
   const START = {
-    formato: FORMAT, versao: 1,
+    formato: FORMAT, versao: 2,
     definicoes: [
       { codigo: '// Cada definição é uma função ou uma variável global.\n// Aceite (Ctrl+S) para guardar a mudança na imagem.\nvar contador = 0' },
       { codigo: 'var visitas = []' },
       { codigo: 'function visita(nome) {\n    contador = contador + 1\n    visitas:push(nome)\n    write_line("Olá, " .. nome .. "! Você é a visita " .. contador)\n}' },
       { codigo: 'function fib(n) {\n    if (n < 2) { return n }\n    return fib(n - 1) + fib(n - 2)\n}' },
+      { codigo: '// Uma closure também fica na imagem, com o que ela capturou\nfunction novo_contador() {\n    var n = 0\n    return function() { n = n + 1\n        return n }\n}' },
+      { codigo: 'var proximo = novo_contador()' },
     ],
-    estado: {},
-    area: '// A área de trabalho roda sobre a imagem: o que ela muda nas\n// variáveis fica guardado (veja o Estado à esquerda).\nvisita("Ana")\nvisita("Bia")\n\n// Ponha o cursor numa expressão e use Mostrar:\nfib(20)',
+    estado: { nos: [], globais: {}, mostra: {} },
+    area: '// A área de trabalho roda sobre a imagem: o que ela muda nas\n// variáveis fica guardado (veja o Estado à esquerda).\nvisita("Ana")\nvisita("Bia")\n\n// Ponha o cursor numa expressão e use Mostrar:\nfib(20)\nproximo()',
   };
 
   const defsEl = $('#ide-defs'), stateEl = $('#ide-state'), code = $('#ide-code'), snippet = $('#ide-snippet');
@@ -36,13 +38,25 @@
   function load() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (valid(saved)) return saved;
+      if (valid(saved)) { saved.estado = stateOf(saved.estado); saved.versao = 2; return saved; }
     } catch (e) { /* private mode or a bad copy */ }
     return JSON.parse(JSON.stringify(START));
   }
   function valid(im) {
     return im && im.formato === FORMAT && Array.isArray(im.definicoes) &&
       im.definicoes.every((d) => d && typeof d.codigo === 'string');
+  }
+  // the state as the .NET side writes it (lightning/Compiler/ImageGraph.cs);
+  // an image of the first version kept Celeste literals, which start over
+  function stateOf(e) {
+    if (e && Array.isArray(e.nos) && e.globais && typeof e.globais === 'object')
+      return { nos: e.nos, globais: e.globais, mostra: e.mostra && typeof e.mostra === 'object' ? e.mostra : {} };
+    return { nos: [], globais: {}, mostra: {} };
+  }
+  function forget(name) {
+    if (!name) return;
+    delete image.estado.globais[name];
+    delete image.estado.mostra[name];
   }
   function save() {
     image.area = snippet.value;
@@ -53,7 +67,7 @@
     const m = src.replace(/\/\/[^\n]*/g, '').match(/^\s*(?:(?:pure\s+)?function\s+([A-Za-z_]\w*)|var\s+([A-Za-z_]\w*))/m);
     return m ? (m[1] || m[2]) : null;
   }
-  const definitions = (list) => list.map((d) => d.codigo).join('\n\n');
+  const definitions = (list) => list.map((d) => d.codigo);
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ---------- drawing
@@ -69,18 +83,82 @@
       defsEl.appendChild(li);
     });
   }
+  // the state, with an inspector: a table or a closure opens to show what
+  // it holds (the graph comes from lightning/Compiler/ImageGraph.cs)
   function drawState() {
     stateEl.innerHTML = '';
-    const names = Object.keys(image.estado);
+    const names = Object.keys(image.estado.globais);
     if (!names.length) {
       stateEl.innerHTML = '<dd class="empty">nada guardado ainda</dd>';
       return;
     }
     for (const n of names) {
-      const dt = document.createElement('dt'); dt.textContent = n;
-      const dd = document.createElement('dd'); dd.textContent = image.estado[n];
-      stateEl.appendChild(dt); stateEl.appendChild(dd);
+      const v = image.estado.globais[n];
+      const text = image.estado.mostra[n] !== undefined ? image.estado.mostra[n] : short(v);
+      stateEl.appendChild(item(n, v, text, []));
     }
+  }
+  function node(v) { return v && v.r !== undefined ? image.estado.nos[v.r] : null; }
+  function short(v) {
+    if (!v) return '?';
+    if (v.i !== undefined) return v.i;
+    if (v.f !== undefined) return /[.eEN]/.test(v.f) ? v.f : v.f + '.0';
+    if (v.b !== undefined) return String(v.b);
+    if (v.s !== undefined) return JSON.stringify(v.s);
+    if (v.n !== undefined) return 'vazio';
+    if (v.fn !== undefined) return 'função ' + fnName(v.fn);
+    if (v.p !== undefined) return 'função ' + v.p;
+    if (v.pt !== undefined) return 'tabela ' + v.pt;
+    const k = node(v);
+    if (!k) return '?';
+    if (k.t) {
+      const l = k.t.l.length, m = k.t.m.length;
+      return (m === 0 && l > 0 ? `lista com ${l}` : `tabela com ${l + m}`) + (l + m === 1 ? ' item' : ' itens') + (k.t.x ? ', com protótipo' : '');
+    }
+    if (k.c) return 'closure de ' + fnName(k.c.fn);
+    return '?';
+  }
+  function fnName(key) { return key.startsWith('f:') ? key.slice(2) : 'função anônima'; }
+  function item(label, v, text, path) {
+    const k = node(v);
+    if (!k || (!k.t && !k.c)) {
+      const row = document.createElement('div');
+      row.className = 'irow';
+      row.innerHTML = `<span class="ik">${esc(label)}</span> <span class="iv">${esc(text)}</span>`;
+      return row;
+    }
+    if (path.includes(v.r)) {
+      const row = document.createElement('div');
+      row.className = 'irow';
+      row.innerHTML = `<span class="ik">${esc(label)}</span> <span class="iv muted">↺ a mesma tabela de mais acima</span>`;
+      return row;
+    }
+    const d = document.createElement('details');
+    const sum = document.createElement('summary');
+    sum.innerHTML = `<span class="ik">${esc(label)}</span> <span class="iv">${esc(text)}</span>`;
+    d.appendChild(sum);
+    d.addEventListener('toggle', () => {
+      if (!d.open || d.dataset.filled) return;
+      d.dataset.filled = '1';
+      const inner = document.createElement('div');
+      inner.className = 'inest';
+      const p = path.concat([v.r]);
+      const add = (lab, val) => inner.appendChild(item(lab, val, short(val), p));
+      if (k.t) {
+        k.t.l.forEach((x, i) => add('[' + i + ']', x));
+        for (const [kk, vv] of k.t.m) add(short(kk), vv);
+        if (k.t.x) add('protótipo', k.t.x);
+        if (!k.t.l.length && !k.t.m.length) inner.innerHTML = '<div class="irow muted">vazia</div>';
+      } else {
+        k.c.u.forEach((u, i) => {
+          const cell = image.estado.nos[u];
+          add('capturado ' + (i + 1), cell && cell.u ? cell.u : null);
+        });
+        if (!k.c.u.length) inner.innerHTML = '<div class="irow muted">não captura nada</div>';
+      }
+      d.appendChild(inner);
+    });
+    return d;
   }
   function select(i) {
     if (dirty() && !confirm('A definição atual tem mudanças que não foram aceitas. Descartar?')) return;
@@ -135,7 +213,7 @@
   stopBtn.addEventListener('click', stop);
 
   function keep(r) {
-    if (r.estado) image.estado = r.estado;
+    if (r.estado) image.estado = stateOf(r.estado);
     kinds = {};
     for (const [n, k] of r.nomes || []) kinds[n] = k;
     save(); drawList(); drawState();
@@ -165,10 +243,16 @@
     const other = image.definicoes.findIndex((d, i) => i !== selected && nameOf(d.codigo) === name);
     if (other >= 0) { setMsg(`já existe uma definição ${name}`, 'bad'); return; }
     const trial = image.definicoes.map((d, i) => (i === selected ? { codigo: src } : d));
+    // a variable whose definition changed starts over from it (its old
+    // value, and the old name's if it was renamed, are dropped)
+    const before = image.definicoes[selected].codigo;
+    const saved = JSON.parse(JSON.stringify(image.estado));
+    if (before !== src && /^\s*var\b/m.test(src.replace(/\/\/[^\n]*/g, ''))) { forget(name); forget(nameOf(before)); }
     setMsg('compilando…');
     const r = await run(definitions(trial), '');
     if (!r) return;
     if (!r.ok) {
+      image.estado = saved;
       setMsg('não aceita', 'bad');
       show(r, false);
       return;
@@ -234,7 +318,7 @@
     const n = nameOf(image.definicoes[selected].codigo) || 'esta definição';
     if (!confirm(`Apagar ${n} da imagem?`)) return;
     image.definicoes.splice(selected, 1);
-    if (image.estado[n] !== undefined) delete image.estado[n];
+    forget(n);
     if (!image.definicoes.length) image.definicoes.push({ codigo: 'var x = 0' });
     code.value = image.definicoes[Math.min(selected, image.definicoes.length - 1)].codigo;
     save();
@@ -271,9 +355,9 @@
   });
   function open(im) {
     image = {
-      formato: FORMAT, versao: 1,
+      formato: FORMAT, versao: 2,
       definicoes: im.definicoes.map((d) => ({ codigo: d.codigo })),
-      estado: im.estado && typeof im.estado === 'object' ? Object.fromEntries(Object.entries(im.estado).filter(([, v]) => typeof v === 'string')) : {},
+      estado: stateOf(im.estado),
       area: typeof im.area === 'string' ? im.area : '',
     };
     if (!image.definicoes.length) image.definicoes.push({ codigo: 'var x = 0' });

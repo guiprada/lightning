@@ -195,9 +195,10 @@ public static partial class Playground
     }
 
     // The IDE: runs p_snippet over an image (see lightningCompiler.Image).
-    // p_state has one "name<TAB>literal" per line (literals never hold a raw
-    // newline or tab). Returns JSON:
-    // {ok, saida, valor, erro, wasm, estado: {name: literal}, nomes: [[name, kind]]}.
+    // p_definitions is a JSON array with each definition's source; p_state is
+    // the state a previous run returned (JSON, see lightningCompiler.Graph),
+    // or empty. Returns JSON:
+    // {ok, saida, valor, erro, wasm, estado: <state>, nomes: [[name, kind]]}.
     // The JSON is written by hand so the page doesn't download System.Text.Json.
     [JSExport]
     public static string RunImage(string p_definitions, string p_state, string p_snippet)
@@ -210,14 +211,12 @@ public static partial class Playground
         lastNative = "";
         try
         {
-            Dictionary<string, string> state = new Dictionary<string, string>();
-            foreach (string line in (p_state ?? "").Split('\n'))
-            {
-                int tab = line.IndexOf('\t');
-                if (tab > 0)
-                    state[line.Substring(0, tab)] = line.Substring(tab + 1);
-            }
-            result = Image.Run(p_definitions, state, p_snippet, AttachNative);
+            List<string> definitions = new List<string>();
+            JsonNode defs = lightningCompiler.Json.Parse(string.IsNullOrWhiteSpace(p_definitions) ? "[]" : p_definitions);
+            if (defs.Items != null)
+                foreach (JsonNode d in defs.Items)
+                    if (d.Type == JsonNode.Kind.String) definitions.Add(d.Text);
+            result = Image.Run(definitions, p_state, p_snippet, AttachNative);
         }
         catch (Exception e)
         {
@@ -234,16 +233,9 @@ public static partial class Playground
         w.Append(",\"valor\":"); Json(w, result.Value);
         w.Append(",\"erro\":"); Json(w, result.Error);
         w.Append(",\"wasm\":"); Json(w, lastNative);
-        w.Append(",\"estado\":{");
+        w.Append(",\"estado\":").Append(result.State);
+        w.Append(",\"nomes\":[");
         bool first = true;
-        foreach (KeyValuePair<string, string> e in result.State)
-        {
-            if (!first) w.Append(',');
-            Json(w, e.Key); w.Append(':'); Json(w, e.Value);
-            first = false;
-        }
-        w.Append("},\"nomes\":[");
-        first = true;
         foreach (KeyValuePair<string, string> n in result.Names)
         {
             if (!first) w.Append(',');

@@ -109,8 +109,13 @@ main > section[hidden] { display: none !important; }
 #ide-defs li.on { background: var(--sel); }
 #ide-defs li .kind { color: var(--muted); font-size: 11px; margin-left: 6px; }
 #ide-state { margin: 0; padding: 0 14px; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-#ide-state dt { color: var(--t); margin-top: 4px; }
-#ide-state dd { margin: 0 0 0 10px; color: var(--ink); word-break: break-word; }
+#ide-state dd { margin: 0; color: var(--muted); }
+#ide-state .irow, #ide-state summary { padding: 1px 0; word-break: break-word; }
+#ide-state summary { cursor: pointer; }
+#ide-state .ik { color: var(--t); }
+#ide-state .iv { color: var(--ink); }
+#ide-state .muted, #ide-state .iv.muted { color: var(--muted); }
+#ide-state .inest { margin-left: 14px; border-left: 1px solid var(--line); padding-left: 6px; }
 .ipane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .ipane:last-child { border-right: 0; }
 .ihead { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
@@ -201,7 +206,7 @@ main > section[hidden] { display: none !important; }
       <h3>Definições</h3>
       <ul id="ide-defs"></ul>
       <h3>Estado</h3>
-      <dl id="ide-state"></dl>
+      <div id="ide-state"></div>
     </aside>
     <div class="ipane">
       <div class="ihead"><span id="ide-name">Definição</span><span class="grow"></span><span id="ide-msg"></span><button id="ide-accept" class="primary">Aceitar</button></div>

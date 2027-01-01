@@ -15,14 +15,19 @@ namespace lightningCompiler
     // definitions (functions and global variables, as source, in order) and
     // the values its global variables hold, kept between runs.
     //
-    // Each run compiles the definitions, then sets the variables to the
-    // values the image keeps (so a run sees what the last one left), then
-    // runs the snippet from the workspace; afterwards the values are read
-    // back. Values that can be written as Celeste literals are kept:
-    // integers, floats, strings, booleans, and lists and tables of those
-    // (tables with string, integer or name keys). Functions are kept as
-    // their definitions; other values (closures, tables with a prototype,
-    // cycles) go back to what the definitions give them.
+    // Each run compiles the definitions and runs them, puts back the values
+    // the image keeps (so a run sees what the last one left), runs the
+    // snippet from the workspace, and reads the values back.
+    //
+    // The values are kept as a graph (see Graph below), so a table that two
+    // variables share stays one table, a table can hold itself, and closures
+    // keep their captured variables: a counter made by a function that
+    // returns a closure goes on counting in the next run. A function is kept
+    // as a reference to its definition: a global function by its name, a
+    // lambda by where it is in its definition, so editing that definition
+    // drops the closures made from the old text (the variable then gets
+    // what the definitions give it). Values of other kinds (Option, Result,
+    // tasks, wrapped .NET objects, the prelude's own tables) are not kept.
     public static class Image
     {
         public class Result
@@ -30,57 +35,77 @@ namespace lightningCompiler
             public bool Ok;
             public string Error = "";
             public string Value = "";
-            // global variable -> its value as a Celeste literal (only the
-            // ones that can be written)
-            public Dictionary<string, string> State = new Dictionary<string, string>();
+            // the state, as JSON: {"nos": [...], "globais": {name: value},
+            // "mostra": {name: short text}} (see Graph)
+            public string State = "{\"nos\":[],\"globais\":{},\"mostra\":{}}";
             // the definitions' globals, in order, with what each holds
             // ("função", "variável")
             public List<KeyValuePair<string, string>> Names = new List<KeyValuePair<string, string>>();
         }
 
-        // Compiles and runs; p_beforeRun gets the chunk before the VM starts
-        // (the playground attaches its wasm functions there).
-        public static Result Run(string p_definitions, Dictionary<string, string> p_state, string p_snippet, Action<Chunk> p_beforeRun = null)
+        const string RestoreName = "__imagem_restaura";
+
+        // p_definitions: each definition's source, in order. p_state: the JSON
+        // a previous run gave (Result.State), or null. p_beforeRun gets the
+        // chunk before the VM starts (the playground attaches its wasm
+        // functions there).
+        public static Result Run(List<string> p_definitions, string p_state, string p_snippet, Action<Chunk> p_beforeRun = null)
         {
             Result result = new Result();
-            Chunk defs = Compile(p_definitions ?? "", "imagem", out string error);
+            p_definitions ??= new List<string>();
+            string all = string.Join("\n", p_definitions);
+            Chunk defs = Compile(all, "imagem", Library(null), out string error);
             if (defs == null)
             {
                 result.Error = "nas definições: " + error;
                 return result;
             }
             List<string> globals = Globals(defs);
+            // the variables, which the image keeps (a function comes from its definition)
+            List<string> variables = globals.FindAll(g => !IsFunction(defs, g));
 
-            // the program: definitions, the kept values, the snippet
-            StringBuilder program = new StringBuilder(p_definitions ?? "");
-            program.Append('\n');
-            if (p_state != null)
-                foreach (string name in globals)
-                    if (p_state.TryGetValue(name, out string literal) && IsFunction(defs, name) == false)
-                        program.Append(name).Append(" = ").Append(literal).Append('\n');
-            int before_snippet = CountLines(program.ToString());
-            program.Append(p_snippet ?? "").Append('\n');
+            // where each definition starts in the program (1-based lines), so a
+            // lambda's key does not change when another definition does
+            List<int> starts = new List<int>();
+            List<string> hashes = new List<string>();
+            int line = 1;
+            foreach (string d in p_definitions)
+            {
+                starts.Add(line);
+                hashes.Add(Hash(d));
+                line += CountLines(d) + 1;
+            }
 
-            Chunk chunk = Compile(program.ToString(), "imagem", out error);
-            if (chunk == null)
-                error = Relative(error, before_snippet);
+            // the program: definitions, the call that puts the kept values
+            // back, the snippet
+            string program = all + "\n" + RestoreName + "()\n";
+            int before_snippet = CountLines(program);
+            program += (p_snippet ?? "") + "\n";
+
+            JsonNode state = null;
+            if (!string.IsNullOrWhiteSpace(p_state))
+            {
+                try { state = Json.Parse(p_state); }
+                catch (FormatException) { state = null; }
+            }
+            Chunk chunk = null;
+            Unit Restore(VM p_vm)
+            {
+                if (state != null)
+                    Graph.Restore(state, chunk, p_vm, variables, Functions(chunk, starts, hashes));
+                return new Unit(UnitType.Void);
+            }
+            chunk = Compile(program, "imagem", Library(Restore), out error);
             if (chunk == null)
             {
-                // a kept value that no longer fits the definitions: run without them
-                StringBuilder plain = new StringBuilder(p_definitions ?? "");
-                plain.Append('\n').Append(p_snippet ?? "").Append('\n');
-                chunk = Compile(plain.ToString(), "imagem", out string plain_error);
-                if (chunk == null)
-                {
-                    result.Error = "na área de trabalho: " + error;
-                    return result;
-                }
+                result.Error = "na área de trabalho: " + Relative(error, before_snippet);
+                return result;
             }
             p_beforeRun?.Invoke(chunk);
             VM vm = new VM(chunk);
             ResultUnit run = vm.ProtectedRun();
             if (run.E != null)
-                result.Error = run.E.Message;
+                result.Error = Relative(run.E.Message, before_snippet);
             else
             {
                 result.Ok = true;
@@ -88,6 +113,7 @@ namespace lightningCompiler
             }
             // what the variables hold now
             Dictionary<string, Operand> addresses = chunk.GlobalVariablesAddresses;
+            Dictionary<string, Unit> values = new Dictionary<string, Unit>();
             foreach (string name in globals)
             {
                 if (!addresses.TryGetValue(name, out Operand address))
@@ -96,17 +122,69 @@ namespace lightningCompiler
                 result.Names.Add(new KeyValuePair<string, string>(name, function ? "função" : "variável"));
                 if (function)
                     continue;
-                Unit value;
-                try { value = vm.JitGlobal(address); }
-                catch (Exception) { continue; }
-                string literal = Literal(value, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
-                if (literal != null)
-                    result.State[name] = literal;
+                try { values[name] = vm.JitGlobal(address); }
+                catch (Exception) { }
             }
+            result.State = Graph.Save(values, FunctionKeys(chunk, starts, hashes), chunk);
             return result;
         }
 
-        // the program's own globals (after the prelude's), in declaration order
+        static Library Library(Func<VM, Unit> p_restore)
+        {
+            Library lib = Prelude.GetPrelude();
+            // always there, so the definitions compile to the same addresses
+            lib.intrinsics.Add(new IntrinsicUnit(RestoreName, p_restore ?? (vm => new Unit(UnitType.Void)), 0));
+            return lib;
+        }
+
+        // FNV-1a of a definition's text
+        static string Hash(string p_text)
+        {
+            uint h = 2166136261;
+            foreach (char c in p_text) { h ^= c; h *= 16777619; }
+            return h.ToString("x8");
+        }
+
+        // a function's key: "f:name" for a named function, "l:<hash of its
+        // definition>:<line in it>,<column>" for a lambda
+        static string Key(FunctionUnit p_function, List<int> p_starts, List<string> p_hashes)
+        {
+            string name = p_function.Name;
+            if (!name.StartsWith("lambda@"))
+                return "f:" + name;
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(name, @"\((\d+),(\d+)\)$");
+            if (!m.Success)
+                return null;
+            int line = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            for (int i = p_starts.Count - 1; i >= 0; i--)
+                if (line >= p_starts[i])
+                    return "l:" + p_hashes[i] + ":" + (line - p_starts[i]) + "," + m.Groups[2].Value;
+            return null;
+        }
+
+        static Dictionary<FunctionUnit, string> FunctionKeys(Chunk p_chunk, List<int> p_starts, List<string> p_hashes)
+        {
+            Dictionary<FunctionUnit, string> keys = new Dictionary<FunctionUnit, string>(ReferenceEqualityComparer.Instance);
+            foreach (Unit d in p_chunk.GetData)
+            {
+                // a lambda that captures is kept in the data as a closure template
+                FunctionUnit f = d.UnitType == UnitType.Function ? (FunctionUnit)d.heapUnitValue
+                    : d.UnitType == UnitType.Closure ? ((ClosureUnit)d.heapUnitValue).Function : null;
+                if (f == null) continue;
+                string k = Key(f, p_starts, p_hashes);
+                if (k != null) keys[f] = k;
+            }
+            return keys;
+        }
+
+        static Dictionary<string, FunctionUnit> Functions(Chunk p_chunk, List<int> p_starts, List<string> p_hashes)
+        {
+            Dictionary<string, FunctionUnit> functions = new Dictionary<string, FunctionUnit>();
+            foreach (KeyValuePair<FunctionUnit, string> f in FunctionKeys(p_chunk, p_starts, p_hashes))
+                functions.TryAdd(f.Value, f.Key);
+            return functions;
+        }
+
         static int CountLines(string p_text)
         {
             int n = 0;
@@ -127,6 +205,7 @@ namespace lightningCompiler
             });
         }
 
+        // the program's own globals (after the prelude's), in declaration order
         static List<string> Globals(Chunk p_chunk)
         {
             int prelude = p_chunk.Prelude.intrinsics.Count + p_chunk.Prelude.tables.Count;
@@ -248,6 +327,11 @@ namespace lightningCompiler
 
         public static Chunk Compile(string p_source, string p_name, out string p_error)
         {
+            return Compile(p_source, p_name, Prelude.GetPrelude(), out p_error);
+        }
+
+        public static Chunk Compile(string p_source, string p_name, Library p_library, out string p_error)
+        {
             p_error = null;
             Scanner scanner = new Scanner(p_source, p_name);
             List<Token> tokens = scanner.Tokens;
@@ -263,7 +347,7 @@ namespace lightningCompiler
                 p_error = "Parser Error! " + string.Join("; ", parser.Errors);
                 return null;
             }
-            Compiler compiler = new Compiler(program, p_name, Prelude.GetPrelude());
+            Compiler compiler = new Compiler(program, p_name, p_library);
             Chunk chunk = compiler.Chunk;
             if (chunk == null || !compiler.HasChunked)
             {

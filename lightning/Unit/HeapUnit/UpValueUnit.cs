@@ -63,6 +63,16 @@ namespace lightningUnit
             value = new Unit(UnitType.Void);
         }
 
+        // A closed upvalue that already holds p_value (the IDE's image puts
+        // closures back this way).
+        public static UpValueUnit Closed(Unit p_value)
+        {
+            UpValueUnit u = new UpValueUnit(0, 0);
+            u.isCaptured = true;
+            u.value = p_value;
+            return u;
+        }
+
         public void Attach(lightningVM.Memory<Unit> p_variables)
         {
             variables = p_variables;

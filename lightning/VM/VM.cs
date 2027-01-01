@@ -198,6 +198,13 @@ namespace lightningVM
             return value;
         }
 
+        // Sets a global variable from outside a run (the IDE's image).
+        public void SetGlobal(Operand p_address, Unit p_value)
+        {
+            lock (globals)
+                globals.Set(p_value, p_address);
+        }
+
         public Unit GetGlobal(Chunk p_chunk, string p_name)
         {
             Nullable<Operand> maybe_address = p_chunk.GetGlobalVariableAddress(p_name);

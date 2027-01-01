@@ -85,7 +85,14 @@ trabalho.
 - A imagem fica guardada neste navegador. **Salvar imagem** baixa um arquivo
   `.json`, e **Abrir imagem** carrega um de volta.
 
-Ficam guardados inteiros, números com vírgula, textos, booleanos e listas e
-tabelas feitas deles. Uma closure ou uma tabela com protótipo volta ao valor
-que a definição dá. Trocar `var contador = 0` por `var contador = 10` não muda
-o valor guardado; apague a definição e crie de novo para começar do zero.
+A imagem guarda os valores como um grafo: uma tabela que duas variáveis
+compartilham continua sendo uma só, uma tabela pode conter a si mesma, e uma
+closure guarda o que capturou, então um contador feito por uma função que
+devolve uma closure continua contando na rodada seguinte. Clique numa tabela
+ou numa closure no Estado para abrir o que ela guarda.
+
+Mudar a definição de uma variável, como trocar `var contador = 0` por
+`var contador = 100`, recomeça a variável pelo valor novo. Mudar uma função
+deixa as closures feitas com o texto antigo de lado, e a variável que as
+guardava volta ao que as definições dão. Option, Result, tarefas e objetos do
+.NET não ficam guardados.

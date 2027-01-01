@@ -1,7 +1,7 @@
 // Runs the Celeste (Lightning) VM (.NET compiled to WebAssembly) off the page's thread.
 // Messages in:  {id, src}
 // Messages out: {id, kind: 'out'|'err', text}  then  {id, kind: 'done', ok, value, ms}
-// The IDE sends {id, imagem: {definicoes, estado, codigo}} and gets back one
+// The IDE sends {id, imagem: {definicoes: [source, ...], estado, codigo}} and gets back one
 // {id, kind: 'imagem', result}.
 import { dotnet } from './framework/dotnet.js';
 
@@ -56,11 +56,8 @@ self.onmessage = async (ev) => {
     if (imagem) {
       // the IDE: {definicoes, estado, codigo} -> one 'imagem' message
       const t0 = performance.now();
-      // the kept values as "name<TAB>literal" lines
-      const estado = Object.entries(imagem.estado || {})
-        .filter(([n, v]) => /^[A-Za-z_]\w*$/.test(n) && typeof v === 'string' && !/[\n\r\t]/.test(v))
-        .map(([n, v]) => n + '\t' + v).join('\n');
-      const r = JSON.parse(P.RunImage(imagem.definicoes, estado, imagem.codigo || ''));
+      const estado = imagem.estado && imagem.estado.globais ? JSON.stringify(imagem.estado) : '';
+      const r = JSON.parse(P.RunImage(JSON.stringify(imagem.definicoes || []), estado, imagem.codigo || ''));
       r.ms = performance.now() - t0;
       postMessage({ id, kind: 'imagem', result: r });
       return;

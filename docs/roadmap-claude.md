@@ -379,6 +379,11 @@ Base comum para o compilador onboard, para o JIT e para os backends.
   da VM); `LIGHTNING_AOT=1` no build do playground (VM 3 a 4 vezes mais rápida
   no navegador). Textos e tabelas no wasm ficaram para quando houver tipos
   vistos na execução (cada operação voltaria ao .NET por uns 0,4 µs).
+- 01/01: a imagem da IDE virou um grafo (`lightning/Compiler/ImageGraph.cs`):
+  tabelas compartilhadas e ciclos continuam iguais, closures guardam o que
+  capturaram (uma função pela sua definição: pelo nome, ou uma lambda pela
+  posição dentro da definição dela), e o Estado da IDE abre cada tabela e
+  closure. Mudar a definição de uma variável recomeça a variável.
 - 01/01: `#lang` mais rápido: o código de uma linguagem nova já roda no mesmo
   JIT e wasm que a Celeste (o IR é o mesmo); o que pesava era carregar o
   compilador escrito em Celeste a cada programa. `LangCompiler` agora guarda a
