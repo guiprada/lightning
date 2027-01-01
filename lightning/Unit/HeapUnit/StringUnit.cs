@@ -31,9 +31,19 @@ namespace lightningUnit
         public override Unit Get(Unit p_key) => methodTable.Get(p_key);
         public override OptionUnit GetOption(Unit p_key) => methodTable.GetOption(p_key);
 
+        // The hash is kept with the text it was taken from, so a string that
+        // changes its content (split does) still hashes its new text.
+        string hashed_content;
+        int hash;
         public override int GetHashCode()
         {
-            return content.GetHashCode();
+            string now = content;
+            if (ReferenceEquals(now, System.Threading.Volatile.Read(ref hashed_content)))
+                return hash;
+            int fresh = now.GetHashCode();
+            hash = fresh;
+            System.Threading.Volatile.Write(ref hashed_content, now);
+            return fresh;
         }
 
         public override void SetExtensionTable(TableUnit p_ExtensionTable)

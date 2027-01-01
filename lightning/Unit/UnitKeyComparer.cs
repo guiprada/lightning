@@ -19,8 +19,26 @@ namespace lightningUnit
 
         public bool Equals(Unit p_a, Unit p_b)
         {
-            if (p_a.UnitType != p_b.UnitType)
+            HeapUnit a = p_a.heapUnitValue;
+            HeapUnit b = p_b.heapUnitValue;
+            // Integer, Float, Char and Boolean keep their value next to a shared
+            // type marker, so the same marker means the same type.
+            if (ReferenceEquals(a, b))
+            {
+                if (ReferenceEquals(a, TypeUnit.Integer)) return p_a.integerValue == p_b.integerValue;
+                if (ReferenceEquals(a, TypeUnit.Float)) return p_a.floatValue == p_b.floatValue;
+                if (ReferenceEquals(a, TypeUnit.Char)) return p_a.charValue == p_b.charValue;
+                if (ReferenceEquals(a, TypeUnit.Boolean)) return p_a.boolValue == p_b.boolValue;
+                if (a is TypeUnit) return p_a.Equals(p_b);   // Void and the rest keep their old answer
+                return true;                                 // the same heap value
+            }
+            UnitType type = a.UnitType;
+            if (type != b.UnitType)
                 return false;
+            // Unit.Equals(object) boxed the key on every lookup, which made each
+            // method call allocate. Strings are the common heap key.
+            if (a is StringUnit sa)
+                return sa.content == ((StringUnit)b).content;
             return p_a.Equals(p_b);
         }
 

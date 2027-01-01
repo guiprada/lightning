@@ -740,13 +740,18 @@ namespace lightningCompiler
 				{// method call - push receiver as self via stash
 					LoadVariable(this_called, p_node.PositionData);
 					Add(OpCode.DUP, p_node.PositionData);
-					Add(OpCode.PUSH_STASH, p_node.PositionData);
+					// t:m() has no path to the receiver: the stash round trip
+					// and the GET of no indexes only left the DUP's copy.
+					if (p_node.Variable.Indexes.Count > 1)
+					{
+						Add(OpCode.PUSH_STASH, p_node.PositionData);
 
-					for (int i = 0; i < p_node.Variable.Indexes.Count - 1; i++)
-						LoadIndex(p_node.Variable.Indexes[i]);
+						for (int i = 0; i < p_node.Variable.Indexes.Count - 1; i++)
+							LoadIndex(p_node.Variable.Indexes[i]);
 
-					Add(OpCode.GET, (Operand)(p_node.Variable.Indexes.Count - 1), p_node.PositionData);
-					Add(OpCode.POP_STASH, p_node.PositionData);
+						Add(OpCode.GET, (Operand)(p_node.Variable.Indexes.Count - 1), p_node.PositionData);
+						Add(OpCode.POP_STASH, p_node.PositionData);
+					}
 				}
 				else
 				{

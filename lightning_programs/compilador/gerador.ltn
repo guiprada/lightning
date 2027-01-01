@@ -444,14 +444,17 @@ function gera_chamada(n) {
 		if (ix[ix:size() - 1].modo == "metodo") {
 			carrega(v, n)
 			emite("DUP", 0, 0, 0, n)
-			emite("PUSH_STASH", 0, 0, 0, n)
-			var k = 0
-			while (k < ix:size() - 1) {
-				carrega_indice(ix[k])
-				k = k + 1
+			// t:m() não tem caminho até o receptor: basta a cópia do DUP
+			if (ix:size() > 1) {
+				emite("PUSH_STASH", 0, 0, 0, n)
+				var k = 0
+				while (k < ix:size() - 1) {
+					carrega_indice(ix[k])
+					k = k + 1
+				}
+				emite("GET", ix:size() - 1, 0, 0, n)
+				emite("POP_STASH", 0, 0, 0, n)
 			}
-			emite("GET", ix:size() - 1, 0, 0, n)
-			emite("POP_STASH", 0, 0, 0, n)
 		} else {
 			carrega(v, n)
 		}
