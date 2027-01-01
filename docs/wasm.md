@@ -164,6 +164,12 @@ seguintes dessa função também. Dividir por zero dá o mesmo erro da VM.
 ## Depois
 
 Textos e tabelas: o wasm chamaria a VM por imports para criar e ler valores
-com etiqueta. Só compensa com tipos vistos durante a execução (o laço sabe que
-`t[i]` sempre deu inteiro e compila para isso, com uma guarda), como o JIT faz
-na VM.
+com etiqueta. Medido em 01/01 com a VM compilada antes (AOT): uma volta do wasm
+ao .NET custa 0,28 µs, e a VM faz uma volta inteira de um laço que soma uma
+lista (`s = s + t[i]` com `t:size()` no teste) em 0,32 µs. Com duas voltas ao
+.NET por passo (`size` e a leitura), o wasm ficaria mais lento que a VM. Só
+compensa se o wasm ler a lista direto da sua memória, o que pede copiar a
+lista para lá e saber quando ela muda.
+
+No mesmo teste, montar a lista com `t:push(i)` custa 1,5 µs por item: a chamada
+de método da VM é o que pesa em programas com tabelas.
