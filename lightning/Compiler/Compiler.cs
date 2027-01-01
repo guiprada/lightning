@@ -696,12 +696,55 @@ namespace lightningCompiler
 
 		private void ChunkBlock(BlockNode p_node)
 		{
-			Add(OpCode.OPEN_ENV, p_node.PositionData);
-			env.Add(new List<string>());
+			// A block that declares nothing needs no env of its own: loop bodies
+			// like { t:push(i) } paid an OPEN_ENV and a CLOSE_ENV every turn.
+			// Variable addresses are env shifts counted from this list, so
+			// leaving it out here and in the VM keeps them right.
+			bool own_env = false;
+			foreach (Node n in p_node.Statements)
+				if (DeclaresHere(n)) { own_env = true; break; }
+			if (own_env)
+			{
+				Add(OpCode.OPEN_ENV, p_node.PositionData);
+				env.Add(new List<string>());
+			}
 			foreach (Node n in p_node.Statements)
 				ChunkIt(n);
-			env.RemoveAt(env.Count - 1);
-			Add(OpCode.CLOSE_ENV, p_node.PositionData);
+			if (own_env)
+			{
+				env.RemoveAt(env.Count - 1);
+				Add(OpCode.CLOSE_ENV, p_node.PositionData);
+			}
+		}
+
+		// True when the statement may add a name to the env it runs in. The
+		// compiler written in Celeste (compilador/gerador.ltn) has the same
+		// rule, so both write the same IR.
+		private static bool DeclaresHere(Node p_node)
+		{
+			switch (p_node.Type)
+			{
+				case NodeType.VAR_DECLARATION:
+					return true;
+				case NodeType.FUNCTION_DECLARATION:
+					return ((FunctionDeclarationNode)p_node).Variable.Indexes.Count == 0;
+				case NodeType.IF:
+					{
+						IfNode if_node = (IfNode)p_node;
+						return DeclaresHere(if_node.ThenBranch) ||
+							(if_node.ElseBranch != null && DeclaresHere(if_node.ElseBranch));
+					}
+				case NodeType.WHILE:
+					return DeclaresHere(((WhileNode)p_node).Body);
+				case NodeType.BLOCK:
+				case NodeType.FOR:
+				case NodeType.STMT_EXPR:
+				case NodeType.RETURN:
+				case NodeType.MEMBER_FUNCTION_DECLARATION:
+					return false;
+				default:
+					return true;
+			}
 		}
 
 		private void ChunkFunctionCall(FunctionCallNode p_node)

@@ -168,6 +168,21 @@ function declara(nome, n) {
 	return [tipo: "local", endereco: topo:size() - 1, ambiente: 0]
 }
 
+// Se o comando pode pôr um nome no ambiente em que roda. É a mesma regra do
+// DeclaresHere do compilador em C#, para os dois gerarem o mesmo IR.
+function declara_aqui(n) {
+	var t = n.tipo
+	if (t == "var" or t == "funcao") { return true }
+	if (t == "if") {
+		if (declara_aqui(n.entao)) { return true }
+		if (!vazio(n.senao)) { return declara_aqui(n.senao) }
+		return false
+	}
+	if (t == "while") { return declara_aqui(n.corpo) }
+	if (t == "bloco" or t == "for" or t == "expr" or t == "return" or t == "funcao_membro") { return false }
+	return true
+}
+
 // gera_expr e gera_cmd se chamam em ciclo com quase tudo aqui; a Celeste só
 // aceita nomes já declarados, então eles são declarados antes, vazios.
 var gera_expr = false
@@ -337,15 +352,26 @@ gera_cmd = function(n) {
 		}
 		emite("RETURN", 0, 0, 0, n)
 	} else if (t == "bloco") {
-		emite("OPEN_ENV", 0, 0, 0, n)
-		ambientes:push([])
+		// um bloco que não declara nada não precisa de ambiente próprio
+		var proprio = false
+		var j = 0
+		while (j < n.comandos:size()) {
+			if (declara_aqui(n.comandos[j])) { proprio = true }
+			j = j + 1
+		}
+		if (proprio) {
+			emite("OPEN_ENV", 0, 0, 0, n)
+			ambientes:push([])
+		}
 		var i = 0
 		while (i < n.comandos:size()) {
 			gera_cmd(n.comandos[i])
 			i = i + 1
 		}
-		ambientes:pop()
-		emite("CLOSE_ENV", 0, 0, 0, n)
+		if (proprio) {
+			ambientes:pop()
+			emite("CLOSE_ENV", 0, 0, 0, n)
+		}
 	} else {
 		falha("comando desconhecido: " .. t, n)
 	}

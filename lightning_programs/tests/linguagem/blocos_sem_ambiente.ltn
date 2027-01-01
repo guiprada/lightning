@@ -1,0 +1,58 @@
+var assert_counter = require("assert_counter.ltn")
+var assert = assert_counter.assert
+
+// Blocos que não declaram nada não abrem ambiente próprio. Os endereços das
+// variáveis contam ambientes, então eles precisam continuar certos através
+// desses blocos, nas closures e nos retornos de dentro deles.
+{
+	function f()
+	{
+		var a = 1
+		{ { a = a + 1 } }
+		var b = 10
+		{
+			{ if (a == 2) { return a + b } }
+		}
+		return 0
+	}
+	assert(f(), 12, "blocos vazios entre declarações")
+
+	function g()
+	{
+		var fs = []
+		for (var i = 0; i < 3; i++) {
+			var x = i * 10
+			{ fs:push(function() { return x }) }
+		}
+		var soma = 0
+		for (var k = 0; k < 3; k++) { soma = soma + fs[k]() }
+		return soma
+	}
+	assert(g(), 30, "closures guardam uma variável por volta")
+
+	function h(n)
+	{
+		var t = []
+		for (var i = 0; i < n; i++) { t:push(i) }
+		var total = 0
+		for (var i = 0; i < t:size(); i++) { if (i > 0) { total = total + t[i] } }
+		return total
+	}
+	assert(h(5), 10, "laço com corpo sem declarações")
+
+	function k()
+	{
+		var r = 0
+		{ while (r < 3) r = r + 1 }
+		if (r == 3) { var y = 5; return r + y }
+		return 0
+	}
+	assert(k(), 8, "while sem bloco e if com declaração")
+
+	var contador = 0
+	function proximo() { { contador = contador + 1 } return contador }
+	proximo()
+	assert(proximo(), 2, "global alterada de dentro de um bloco")
+}
+
+return assert_counter.get_error_counter()
